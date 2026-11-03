@@ -1,53 +1,249 @@
-"""
-Contribution Service.
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
 
-Module: Finance
-See: service_contracts.md → ContributionService
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-Responsibility:
-    - Record contributions (creates 2 transactions atomically)
-    - Verify contributions against bank deposits
-    - Reverse contributions (creates reversal transactions)
-"""
+from app.core.enums import AuditAction, ContributionStatus, JournalEntryType, MemberStatus
+from app.core.exceptions import (
+    BusinessValidationError,
+    DuplicateError,
+    InvalidStateTransitionError,
+    NotFoundError,
+)
+from app.core.pagination import PaginatedResult, paginate
+from app.models.contribution import Contribution
+from app.models.fund import Fund
+from app.models.member import Member
+from app.schemas.contribution import ContributionCreate
+from app.schemas.ledger import JournalEntryCreate, JournalLineInput
+from app.services.audit_service import audit_service
+from app.services.ledger_service import ledger_service
 
 
 class ContributionService:
-    """
-    Handles contribution recording, verification, and reversal workflows.
+    """Handles contribution recording, deposit verification, and reversal workflows."""
 
-    Responsibilities:
-        - Validate member exists and is ACTIVE
-        - Create contribution record
-        - Create CREDIT transaction on Member Equity Fund (member_amount)
-        - Create CREDIT transaction on Operating Fund (operating_amount)
-        - Verify contributions (RECORDED → VERIFIED)
-        - Reverse contributions (creates REVERSAL transactions)
+    async def list_contributions(
+        self,
+        db: AsyncSession,
+        *,
+        member_id: uuid.UUID | None = None,
+        status: ContributionStatus | None = None,
+        period: str | None = None,
+        from_date: datetime | None = None,
+        to_date: datetime | None = None,
+        page: int = 1,
+        per_page: int = 25,
+    ) -> PaginatedResult:
+        query = select(Contribution).order_by(Contribution.contribution_date.desc(), Contribution.created_at.desc())
+        if member_id:
+            query = query.where(Contribution.member_id == member_id)
+        if status:
+            query = query.where(Contribution.status == status.value if hasattr(status, "value") else str(status))
+        if period:
+            query = query.where(Contribution.period_label == period)
+        if from_date:
+            query = query.where(Contribution.contribution_date >= from_date)
+        if to_date:
+            query = query.where(Contribution.contribution_date <= to_date)
 
-    Must NOT:
-        - Directly edit historical transactions
-        - Bypass the TransactionService
-        - Derive amounts from current config (amounts are passed explicitly)
-    """
+        return await paginate(db, query, page=page, per_page=per_page)
 
-    async def list_contributions(self, db, *, member_id=None, status=None, period=None,
-                                  from_date=None, to_date=None, page=1, per_page=25):
-        """List with filters. TODO (Gemini): Implement"""
-        pass
+    async def get_contribution(self, db: AsyncSession, contribution_id: uuid.UUID) -> Contribution:
+        stmt = select(Contribution).where(Contribution.id == contribution_id)
+        contrib = (await db.execute(stmt)).scalar_one_or_none()
+        if not contrib:
+            raise NotFoundError(f"Contribution '{contribution_id}' not found.")
+        return contrib
 
-    async def record_contribution(self, db, data, user_id):
-        """
-        ATOMIC: contribution + 2 transactions + fund balance updates + audit.
-        TODO (Gemini): Implement per service_contracts.md
-        """
-        pass
+    async def record_contribution(
+        self,
+        db: AsyncSession,
+        data: ContributionCreate,
+        user_id: uuid.UUID,
+        ip_address: str | None = None,
+    ) -> Contribution:
+        # 1. Member existence & active status check
+        stmt = select(Member).where(Member.id == data.member_id)
+        member = (await db.execute(stmt)).scalar_one_or_none()
+        if not member:
+            raise NotFoundError(f"Member '{data.member_id}' not found.")
+        if member.status != MemberStatus.ACTIVE.value and member.status != MemberStatus.ACTIVE:
+            raise BusinessValidationError(
+                f"Cannot record contribution: member status is '{member.status}'."
+            )
 
-    async def verify_contribution(self, db, contribution_id, data, user_id):
-        """RECORDED → VERIFIED. TODO (Gemini): Implement"""
-        pass
+        # 2. Duplicate bank reference check
+        stmt_dup = select(Contribution).where(Contribution.bank_reference == data.bank_reference)
+        existing = (await db.execute(stmt_dup)).scalar_one_or_none()
+        if existing:
+            raise DuplicateError(f"Contribution with bank reference '{data.bank_reference}' already exists.")
 
-    async def reverse_contribution(self, db, contribution_id, reason, user_id):
-        """
-        ATOMIC: status→DISPUTED + 2 reversal transactions + audit.
-        TODO (Gemini): Implement per service_contracts.md
-        """
-        pass
+        # 3. Create contribution in RECORDED status
+        total = data.member_amount + data.operating_amount
+        contribution = Contribution(
+            id=uuid.uuid4(),
+            member_id=data.member_id,
+            contribution_date=data.contribution_date,
+            member_amount=data.member_amount,
+            operating_amount=data.operating_amount,
+            total_amount=total,
+            bank_reference=data.bank_reference,
+            period_label=data.period_label,
+            status=ContributionStatus.RECORDED.value,
+            notes=data.notes,
+            created_by=user_id,
+        )
+        db.add(contribution)
+        await db.flush()
+
+        await audit_service.log(
+            db,
+            user_id=user_id,
+            action=AuditAction.CREATE,
+            entity_type="Contribution",
+            entity_id=contribution.id,
+            ip_address=ip_address,
+            new_values={
+                "member_number": member.member_number,
+                "total_amount": str(total),
+                "bank_ref": data.bank_reference,
+            },
+        )
+        return contribution
+
+    async def verify_contribution(
+        self,
+        db: AsyncSession,
+        contribution_id: uuid.UUID,
+        user_id: uuid.UUID,
+        notes: str | None = None,
+        ip_address: str | None = None,
+    ) -> Contribution:
+        stmt = select(Contribution).where(Contribution.id == contribution_id)
+        contrib = (await db.execute(stmt)).scalar_one_or_none()
+        if not contrib:
+            raise NotFoundError(f"Contribution '{contribution_id}' not found.")
+        if contrib.status == ContributionStatus.VERIFIED.value or contrib.status == ContributionStatus.VERIFIED:
+            return contrib
+        if contrib.status != ContributionStatus.RECORDED.value and contrib.status != ContributionStatus.RECORDED:
+            raise InvalidStateTransitionError("Contribution", contrib.status, "VERIFIED")
+
+        # Automatic double-entry posting:
+        # Dr 1010 Bank / Cash Control (total)
+        # Cr 2010 Member Refundable Control (member_amount, tagged with member_id)
+        # Cr 4010 Operating Contribution Income (operating_amount)
+        post_payload = JournalEntryCreate(
+            entry_date=contrib.contribution_date,
+            reference_type="CONTRIBUTION",
+            reference_id=contrib.id,
+            entry_type=JournalEntryType.CONTRIBUTION.value,
+            description=f"Monthly contribution deposit: Ref {contrib.bank_reference} ({contrib.period_label or ''})",
+            idempotency_key=f"contrib-verify-{contrib.id}",
+            lines=[
+                JournalLineInput(
+                    account_code="1010",
+                    debit=contrib.total_amount,
+                    credit=Decimal("0.00"),
+                    description="Deposit to CBE",
+                ),
+                JournalLineInput(
+                    account_code="2010",
+                    debit=Decimal("0.00"),
+                    credit=contrib.member_amount,
+                    member_id=contrib.member_id,
+                    description="Member refundable capital",
+                ),
+                JournalLineInput(
+                    account_code="4010",
+                    debit=Decimal("0.00"),
+                    credit=contrib.operating_amount,
+                    description="Operating contribution",
+                ),
+            ],
+        )
+        entry = await ledger_service.post_journal_entry(
+            db, data=post_payload, user_id=user_id, ip_address=ip_address
+        )
+
+        contrib.status = ContributionStatus.VERIFIED.value
+        contrib.verified_by = user_id
+        contrib.verified_at = datetime.now(UTC)
+        contrib.verification_notes = notes
+        contrib.journal_entry_id = entry.id
+
+        # Update fund balances if funds exist
+        funds_stmt = select(Fund).where(Fund.fund_type.in_(["MEMBER_EQUITY", "OPERATING"]))
+        funds = (await db.execute(funds_stmt)).scalars().all()
+        for fund in funds:
+            if fund.fund_type == "MEMBER_EQUITY":
+                fund.current_balance += contrib.member_amount
+            elif fund.fund_type == "OPERATING":
+                fund.current_balance += contrib.operating_amount
+
+        await db.flush()
+
+        await audit_service.log(
+            db,
+            user_id=user_id,
+            action=AuditAction.VERIFY,
+            entity_type="Contribution",
+            entity_id=contrib.id,
+            ip_address=ip_address,
+            new_values={
+                "journal_entry_id": str(entry.id),
+                "verified_at": contrib.verified_at.isoformat() if contrib.verified_at else None,
+            },
+        )
+        return contrib
+
+    async def reverse_contribution(
+        self,
+        db: AsyncSession,
+        contribution_id: uuid.UUID,
+        reason: str,
+        user_id: uuid.UUID,
+        ip_address: str | None = None,
+    ) -> Contribution:
+        stmt = select(Contribution).where(Contribution.id == contribution_id)
+        contrib = (await db.execute(stmt)).scalar_one_or_none()
+        if not contrib:
+            raise NotFoundError(f"Contribution '{contribution_id}' not found.")
+        if contrib.status == ContributionStatus.DISPUTED.value:
+            return contrib
+
+        if contrib.journal_entry_id:
+            await ledger_service.reverse_journal_entry(
+                db,
+                entry_id=contrib.journal_entry_id,
+                reason=reason,
+                user_id=user_id,
+                ip_address=ip_address,
+            )
+            # Revert fund balances if funds exist
+            funds_stmt = select(Fund).where(Fund.fund_type.in_(["MEMBER_EQUITY", "OPERATING"]))
+            funds = (await db.execute(funds_stmt)).scalars().all()
+            for fund in funds:
+                if fund.fund_type == "MEMBER_EQUITY":
+                    fund.current_balance = max(Decimal("0.00"), fund.current_balance - contrib.member_amount)
+                elif fund.fund_type == "OPERATING":
+                    fund.current_balance = max(Decimal("0.00"), fund.current_balance - contrib.operating_amount)
+
+        contrib.status = ContributionStatus.DISPUTED.value
+        await db.flush()
+
+        await audit_service.log(
+            db,
+            user_id=user_id,
+            action=AuditAction.REVERSE,
+            entity_type="Contribution",
+            entity_id=contrib.id,
+            ip_address=ip_address,
+            new_values={"reason": reason, "status": "DISPUTED"},
+        )
+        return contrib
+
+
+contribution_service = ContributionService()

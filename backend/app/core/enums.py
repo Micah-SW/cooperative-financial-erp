@@ -82,6 +82,10 @@ class ProjectStatus(str, Enum):
 
 class UserRole(str, Enum):
     ADMIN = "ADMIN"
+    OFFICER = "OFFICER"
+    CASHIER = "CASHIER"
+    AUDITOR = "AUDITOR"
+    MEMBER = "MEMBER"
     TREASURER = "TREASURER"
     VIEWER = "VIEWER"
 
@@ -104,3 +108,45 @@ class AuditAction(str, Enum):
     DEACTIVATE = "DEACTIVATE"
     LOGIN = "LOGIN"
     CONFIG_CHANGE = "CONFIG_CHANGE"
+
+
+
+class AccountType(str, Enum):
+    ASSET = "ASSET"
+    LIABILITY = "LIABILITY"
+    EQUITY = "EQUITY"
+    REVENUE = "REVENUE"
+    EXPENSE = "EXPENSE"
+
+
+class NormalBalance(str, Enum):
+    DEBIT = "DEBIT"
+    CREDIT = "CREDIT"
+
+
+class JournalEntryType(str, Enum):
+    CONTRIBUTION = "CONTRIBUTION"
+    EXPENSE = "EXPENSE"
+    RENTAL = "RENTAL"
+    TRANSFER = "TRANSFER"
+    SETTLEMENT = "SETTLEMENT"
+    OPENING_BALANCE = "OPENING_BALANCE"
+    REVERSAL = "REVERSAL"
+    ADJUSTMENT = "ADJUSTMENT"
+    STANDARD = "STANDARD"
+    GENERAL = "GENERAL"
+
+
+class SettlementStatus(str, Enum):
+    OPEN = "OPEN"
+    PENDING_APPROVAL = "PENDING_APPROVAL"
+    APPROVED = "APPROVED"
+    PARTIALLY_PAID = "PARTIALLY_PAID"
+    PAID = "PAID"
+    CANCELLED = "CANCELLED"
+
+
+class SettlementType(str, Enum):
+    EXIT_SETTLEMENT = "EXIT_SETTLEMENT"
+    PARTIAL_WITHDRAWAL = "PARTIAL_WITHDRAWAL"
+

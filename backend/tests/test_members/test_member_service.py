@@ -47,6 +47,13 @@ async def _set_config(db_session: AsyncSession, admin_user: User, key: str, valu
     await db_session.commit()
 
 
+async def _seed_member_config(db_session: AsyncSession, admin_user: User):
+    """Seed standard active member configuration: MEMBERSHIP_OPEN, SHARE_VALUE, SHARES_PER_MEMBER."""
+    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _set_config(db_session, admin_user, "SHARE_VALUE", "5000.00", "DECIMAL")
+    await _set_config(db_session, admin_user, "SHARES_PER_MEMBER", "12", "INTEGER")
+
+
 @pytest.mark.asyncio
 async def test_create_member_fails_when_membership_closed(
     db_session: AsyncSession, admin_user: User
@@ -118,7 +125,7 @@ async def test_create_member_duplicate_number_rejected(
     db_session: AsyncSession, admin_user: User
 ):
     """Verify duplicate member_number raises DuplicateError."""
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     data = MemberCreate(
         member_number="M-DUP",
@@ -144,7 +151,7 @@ async def test_update_member_mutable_fields_and_audit(
     db_session: AsyncSession, admin_user: User
 ):
     """Verify updating allowed fields and audit logging."""
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     member = await member_service.create_member(
         db_session,
@@ -190,7 +197,7 @@ async def test_update_member_rejects_immutable_fields(
     db_session: AsyncSession, admin_user: User
 ):
     """Verify attempts to modify member_number or status are rejected."""
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     member = await member_service.create_member(
         db_session,
@@ -221,8 +228,7 @@ async def test_exit_member_workflow_and_extinguishing_share(
     Verify member exit transitions ACTIVE -> EXITED, appends zero-share record,
     preserves prior history, and writes audit event without financial transactions.
     """
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
-    await _set_config(db_session, admin_user, "SHARE_VALUE", "5000.00", "DECIMAL")
+    await _seed_member_config(db_session, admin_user)
 
     member = await member_service.create_member(
         db_session,
@@ -278,7 +284,7 @@ async def test_exit_member_invalid_transitions(
     db_session: AsyncSession, admin_user: User
 ):
     """Verify exiting an already exited member or invalid exit date is rejected."""
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     member = await member_service.create_member(
         db_session,
@@ -323,7 +329,7 @@ async def test_exit_member_invalid_transitions(
 @pytest.mark.asyncio
 async def test_list_and_get_members(db_session: AsyncSession, admin_user: User):
     """Verify get_member and list_members with search and filters."""
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     m1 = await member_service.create_member(
         db_session,
@@ -382,7 +388,7 @@ async def test_create_member_flush_duplicate_maps_to_duplicate_error(
     Verify that a genuine duplicate member_number detected during flush
     (e.g. concurrent race) is properly classified as DuplicateError.
     """
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     # Add an uncommitted member directly to the session.
     # Because autoflush=False, the service's pre-query against the database returns None.
@@ -414,7 +420,7 @@ async def test_create_member_non_duplicate_integrity_error_preserved(
     db_session: AsyncSession, admin_user: User, monkeypatch
 ):
     """Verify that a non-duplicate IntegrityError is not misclassified as DuplicateError."""
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     data = MemberCreate(
         member_number="M-NON-DUP",
@@ -444,7 +450,7 @@ async def test_create_member_session_state_after_duplicate_error(
     db_session: AsyncSession, admin_user: User
 ):
     """Verify session remains usable and uncorrupted after a handled duplicate error."""
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     data1 = MemberCreate(
         member_number="M-STATE-1",
@@ -488,6 +494,7 @@ async def test_create_member_invalid_configuration_values(
 ):
     """Verify strictly positive requirements and validation for configured share count and value."""
     await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _set_config(db_session, admin_user, "SHARES_PER_MEMBER", "12", "INTEGER")
 
     data = MemberCreate(
         member_number="M-CFG-TEST",
@@ -609,7 +616,7 @@ async def test_exit_member_later_date_invariant(
     db_session: AsyncSession, admin_user: User
 ):
     """Verify exit on a later date preserves earlier history and sets shares to 0."""
-    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _seed_member_config(db_session, admin_user)
 
     join_date = date(2024, 1, 1)
     exit_date = date(2024, 6, 30)
@@ -642,3 +649,111 @@ async def test_exit_member_later_date_invariant(
     assert exited.shares[0].effective_date == exit_date
     assert exited.shares[1].share_count == 12
     assert exited.shares[1].effective_date == join_date
+
+
+@pytest.mark.asyncio
+async def test_create_member_fails_when_share_value_missing(
+    db_session: AsyncSession, admin_user: User
+):
+    """Verify registration fails closed with NotFoundError if SHARE_VALUE is not configured."""
+    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _set_config(db_session, admin_user, "SHARES_PER_MEMBER", "12", "INTEGER")
+
+    data = MemberCreate(
+        member_number="M-NO-SH-VAL",
+        full_name="Missing Share Val",
+        phone="+251911000999",
+        date_joined=date(2024, 1, 1),
+    )
+    with pytest.raises(NotFoundError, match="SHARE_VALUE"):
+        await member_service.create_member(db_session, data, admin_user.id)
+
+
+@pytest.mark.asyncio
+async def test_create_member_fails_when_shares_per_member_missing(
+    db_session: AsyncSession, admin_user: User
+):
+    """Verify registration fails closed with NotFoundError if SHARES_PER_MEMBER is not configured."""
+    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _set_config(db_session, admin_user, "SHARE_VALUE", "5000.00", "DECIMAL")
+
+    data = MemberCreate(
+        member_number="M-NO-SH-CNT",
+        full_name="Missing Share Count",
+        phone="+251911000888",
+        date_joined=date(2024, 1, 1),
+    )
+    with pytest.raises(NotFoundError, match="SHARES_PER_MEMBER"):
+        await member_service.create_member(db_session, data, admin_user.id)
+
+
+@pytest.mark.asyncio
+async def test_create_member_fails_when_share_value_nan_or_infinite(
+    db_session: AsyncSession, admin_user: User
+):
+    """Verify non-finite decimal values for SHARE_VALUE are rejected."""
+    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _set_config(db_session, admin_user, "SHARES_PER_MEMBER", "12", "INTEGER")
+    await _set_config(db_session, admin_user, "SHARE_VALUE", "NaN", "DECIMAL")
+
+    data = MemberCreate(
+        member_number="M-NAN-VAL",
+        full_name="NaN Share Val",
+        phone="+251911000777",
+        date_joined=date(2024, 1, 1),
+    )
+    with pytest.raises(BusinessValidationError, match="finite"):
+        await member_service.create_member(db_session, data, admin_user.id)
+
+
+@pytest.mark.asyncio
+async def test_create_member_fails_when_share_value_scale_exceeded(
+    db_session: AsyncSession, admin_user: User
+):
+    """Verify fractional cents exceeding 2 decimal places for SHARE_VALUE are rejected."""
+    await _set_config(db_session, admin_user, "MEMBERSHIP_OPEN", "true")
+    await _set_config(db_session, admin_user, "SHARES_PER_MEMBER", "12", "INTEGER")
+    await _set_config(db_session, admin_user, "SHARE_VALUE", "5000.123", "DECIMAL")
+
+    data = MemberCreate(
+        member_number="M-SCALE-VAL",
+        full_name="Scale Exceeded Val",
+        phone="+251911000666",
+        date_joined=date(2024, 1, 1),
+    )
+    with pytest.raises(BusinessValidationError, match="2 decimal places"):
+        await member_service.create_member(db_session, data, admin_user.id)
+
+
+@pytest.mark.asyncio
+async def test_exit_member_fails_when_no_shares_and_config_missing(
+    db_session: AsyncSession, admin_user: User
+):
+    """Verify exiting member without share history fails closed if SHARE_VALUE config is absent."""
+    await _seed_member_config(db_session, admin_user)
+
+    member = Member(
+        id=uuid.uuid4(),
+        member_number="M-NO-SH-EXIT",
+        full_name="No Share Member",
+        phone="+251911555111",
+        date_joined=date(2024, 1, 1),
+        status=MemberStatus.ACTIVE,
+        created_by=admin_user.id,
+    )
+    db_session.add(member)
+    await db_session.commit()
+
+    # Remove SHARE_VALUE config
+    stmt = select(SystemConfig).where(SystemConfig.config_key == "SHARE_VALUE")
+    configs = (await db_session.execute(stmt)).scalars().all()
+    for c in configs:
+        await db_session.delete(c)
+    await db_session.commit()
+
+    exit_data = MemberExitRequest(
+        exit_date=date(2024, 2, 1),
+        exit_reason="No share exit",
+    )
+    with pytest.raises(NotFoundError, match="SHARE_VALUE"):
+        await member_service.exit_member(db_session, member.id, exit_data, admin_user.id)

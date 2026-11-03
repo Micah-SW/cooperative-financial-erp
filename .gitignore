@@ -43,3 +43,7 @@ frontend/build/
 
 # Alembic
 # Don't ignore versions — those are tracked in source control
+
+# Local multi-agent orchestration workspace
+.agents/
+

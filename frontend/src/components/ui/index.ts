@@ -1,23 +1,15 @@
-/**
- * Shared UI Components.
- *
- * Reusable, domain-agnostic UI primitives.
- *
- * TODO (Gemini): Implement these components with Tailwind CSS:
- *
- *   DataTable     — Sortable, paginated table with column definitions
- *   Modal         — Accessible modal/dialog overlay
- *   FormField     — Label + input + error message wrapper
- *   Button        — Primary, secondary, danger variants
- *   Card          — Container with header, body, optional footer
- *   Badge         — Status badges (colored by status)
- *   Alert         — Success, error, warning, info messages
- *   Toast         — Temporary notification popups
- *   Pagination    — Page navigation controls
- *   FilterBar     — Horizontal filter controls
- *   LoadingSpinner — Loading indicator
- *   EmptyState    — "No data" placeholder
- *   ConfirmDialog — "Are you sure?" confirmation modal
- *   DatePicker    — Date input component
- *   MoneyInput    — Currency-formatted decimal input
- */
+export * from './Button';
+export * from './Card';
+export * from './Badge';
+export * from './Modal';
+export * from './LoadingSpinner';
+export * from './Alert';
+export * from './FormField';
+export * from './MoneyInput';
+export * from './MoneyDisplay';
+export * from './DateDisplay';
+export * from './DualDatePicker';
+export * from './DataTable';
+export * from './RoleGuard';
+export * from './MakerCheckerBadge';
+export * from './ContributionReceiptModal';

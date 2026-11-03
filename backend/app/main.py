@@ -13,6 +13,8 @@ Responsibility:
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -43,11 +45,28 @@ logging.basicConfig(
 )
 logger = logging.getLogger("coop_erp")
 
+app_start_time: datetime | None = None
+
+
+def get_uptime_seconds() -> float:
+    """Return application uptime in seconds."""
+    if app_start_time is None:
+        return 0.0
+    return round((datetime.now(UTC) - app_start_time).total_seconds(), 2)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup and shutdown lifecycle."""
-    logger.info("Starting up %s", settings.APP_NAME)
+    global app_start_time
+    app_start_time = datetime.now(UTC)
+    settings.validate_production_settings()
+    logger.info(
+        "Starting up %s [env=%s, v=%s]",
+        settings.APP_NAME,
+        settings.ENVIRONMENT,
+        settings.APP_VERSION,
+    )
     yield
     logger.info("Shutting down %s — disposing database engine", settings.APP_NAME)
     await engine.dispose()
@@ -55,7 +74,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 app = FastAPI(
     title=settings.APP_NAME,
-    version="0.1.0",
+    version=settings.APP_VERSION,
     description="Cooperative Financial Management ERP API — Backend Core",
     docs_url="/docs",
     redoc_url="/redoc",
@@ -96,7 +115,7 @@ async def business_validation_handler(
     request: Request, exc: BusinessValidationError
 ) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={
             "detail": {
                 "message": exc.message,
@@ -139,7 +158,7 @@ async def authorization_handler(request: Request, exc: AuthorizationError) -> JS
 @app.exception_handler(ImmutabilityError)
 async def immutability_handler(request: Request, exc: ImmutabilityError) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={
             "detail": {
                 "message": exc.message,
@@ -155,7 +174,7 @@ async def insufficient_funds_handler(
     request: Request, exc: InsufficientFundsError
 ) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={
             "detail": {
                 "message": exc.message,
@@ -175,7 +194,7 @@ async def invalid_state_transition_handler(
     request: Request, exc: InvalidStateTransitionError
 ) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={
             "detail": {
                 "message": exc.message,
@@ -211,7 +230,7 @@ async def request_validation_handler(
         field_errors.setdefault(loc, []).append(msg)
 
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={
             "detail": {
                 "message": "Request validation failed",
@@ -268,12 +287,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 
 @app.get("/health", tags=["Health"])
-async def health_check() -> dict[str, str]:
+async def health_check() -> dict[str, Any]:
     """Liveness probe indicating application process is running."""
     return {
         "status": "healthy",
         "app": settings.APP_NAME,
-        "version": "0.1.0",
+        "version": settings.APP_VERSION,
+        "uptime_seconds": get_uptime_seconds(),
     }
 
 

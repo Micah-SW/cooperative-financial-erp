@@ -1,27 +1,62 @@
-"""
-Report Pydantic Schemas.
+import uuid
+from datetime import date
+from decimal import Decimal
 
-Module: Reporting
-See: api_contract.md → Reports
+from pydantic import BaseModel, ConfigDict
 
-TODO (Gemini):
-    - MemberBalanceReport: member_id, member_number, full_name, status,
-                           accumulated_balance, share_value
-    - ContributionSummaryReport: period, total_collected, member_count,
-                                 members (list of per-member totals)
-    - FundSummaryReport: fund_id, fund_name, opening_balance, total_credits,
-                         total_debits, closing_balance, net_change
-    - RentalIncomeSummaryReport: property_name, unit_identifier, total_income,
-                                  payment_count
-    - ExpenseSummaryReport: category, total_amount, expense_count
-    - MemberStatement: member_id, member_name, period, opening_balance,
-                       transactions (list with running balance), closing_balance
-    - DashboardMetrics: total_members, active_members, total_member_equity,
-                        total_contributions_this_month, fund_balances (list)
-"""
+from app.schemas.member import MemberSummary
 
-# class MemberBalanceReport(BaseModel): ...
-# class ContributionSummaryReport(BaseModel): ...
-# class FundSummaryReport(BaseModel): ...
-# class MemberStatement(BaseModel): ...
-# class DashboardMetrics(BaseModel): ...
+
+class MemberStatementTransaction(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    date: date
+    reference: str
+    description: str
+    debit: Decimal = Decimal("0.00")
+    credit: Decimal = Decimal("0.00")
+    running_balance: Decimal = Decimal("0.00")
+
+
+class MemberStatementResponse(BaseModel):
+    member: MemberSummary
+    contributions: list[dict]
+    withdrawals: list[dict] = []
+    net_balance: str
+    share_equity: str
+    total_holding: str
+    is_reconciled_to_gl: bool = True
+    as_of_date: date
+
+
+class MemberComplianceItem(BaseModel):
+    member_id: uuid.UUID
+    member_number: str
+    full_name: str
+    prompt_payer: bool
+    cycles_paid: int
+    arrears_count: int
+    total_paid: Decimal
+    total_arrears: Decimal
+
+
+class MemberComplianceReport(BaseModel):
+    items: list[MemberComplianceItem]
+    total_members: int
+    compliant_count: int
+    arrears_count: int
+
+
+class IncomeStatementReport(BaseModel):
+    start_date: date
+    end_date: date
+    revenues: list[dict] = []
+    total_revenue: Decimal = Decimal("0.00")
+    expenses: list[dict] = []
+    total_expenses: Decimal = Decimal("0.00")
+    net_surplus_deficit: Decimal = Decimal("0.00")
+
+
+# Backwards compatibility and schema aliases
+MemberStatementReport = MemberStatementResponse
+

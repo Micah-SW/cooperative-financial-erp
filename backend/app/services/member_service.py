@@ -89,40 +89,42 @@ class MemberService:
         if existing:
             raise DuplicateError("member_number", data.member_number)
 
-        # 3. Retrieve and validate effective SHARE_VALUE and SHARES_PER_MEMBER
+        # 3. Retrieve and validate effective SHARE_VALUE and SHARES_PER_MEMBER (fail-closed, no fallbacks)
+        cfg_share_val = await config_service.get(db, "SHARE_VALUE", as_of=data.date_joined)
+        raw_val = cfg_share_val.config_value
         try:
-            cfg_share_val = await config_service.get(db, "SHARE_VALUE", as_of=data.date_joined)
-            raw_val = cfg_share_val.config_value
-            try:
-                value_per_share = Decimal(str(raw_val).strip())
-            except Exception as exc:
-                raise BusinessValidationError(
-                    f"Invalid configured SHARE_VALUE: '{raw_val}'"
-                ) from exc
-            if value_per_share <= Decimal(0):
-                raise BusinessValidationError(
-                    f"Configured SHARE_VALUE must be strictly positive, got {value_per_share}"
-                )
-        except NotFoundError:
-            value_per_share = Decimal("5000.00")
-
-        try:
-            cfg_shares_count = await config_service.get(
-                db, "SHARES_PER_MEMBER", as_of=data.date_joined
+            value_per_share = Decimal(str(raw_val).strip())
+        except Exception as exc:
+            raise BusinessValidationError(
+                f"Invalid configured SHARE_VALUE: '{raw_val}'"
+            ) from exc
+        if not value_per_share.is_finite():
+            raise BusinessValidationError(
+                f"Configured SHARE_VALUE must be finite, got '{raw_val}'"
             )
-            raw_count = cfg_shares_count.config_value
-            try:
-                share_count = int(str(raw_count).strip())
-            except Exception as exc:
-                raise BusinessValidationError(
-                    f"Invalid configured SHARES_PER_MEMBER: '{raw_count}'"
-                ) from exc
-            if share_count <= 0:
-                raise BusinessValidationError(
-                    f"Configured SHARES_PER_MEMBER must be strictly positive, got {share_count}"
-                )
-        except NotFoundError:
-            share_count = 12
+        if value_per_share <= Decimal(0):
+            raise BusinessValidationError(
+                f"Configured SHARE_VALUE must be strictly positive, got {value_per_share}"
+            )
+        if value_per_share.as_tuple().exponent < -2:
+            raise BusinessValidationError(
+                f"Configured SHARE_VALUE must not exceed 2 decimal places, got {value_per_share}"
+            )
+
+        cfg_shares_count = await config_service.get(
+            db, "SHARES_PER_MEMBER", as_of=data.date_joined
+        )
+        raw_count = cfg_shares_count.config_value
+        try:
+            share_count = int(str(raw_count).strip())
+        except Exception as exc:
+            raise BusinessValidationError(
+                f"Invalid configured SHARES_PER_MEMBER: '{raw_count}'"
+            ) from exc
+        if share_count <= 0:
+            raise BusinessValidationError(
+                f"Configured SHARES_PER_MEMBER must be strictly positive, got {share_count}"
+            )
 
         total_value = round_money(Decimal(share_count) * value_per_share)
 
@@ -363,11 +365,22 @@ class MemberService:
             latest_share = max(member.shares, key=_share_sort_key)
             val_per_share = latest_share.value_per_share
         else:
+            # Member has no recorded share snapshot; fail closed if config absent
+            cfg_share_val = await config_service.get(db, "SHARE_VALUE", as_of=data.exit_date)
             try:
-                cfg_share_val = await config_service.get(db, "SHARE_VALUE", as_of=data.exit_date)
-                val_per_share = Decimal(cfg_share_val.config_value)
-            except NotFoundError:
-                val_per_share = Decimal("5000.00")
+                val_per_share = Decimal(str(cfg_share_val.config_value).strip())
+            except Exception as exc:
+                raise BusinessValidationError(
+                    f"Invalid configured SHARE_VALUE: '{cfg_share_val.config_value}'"
+                ) from exc
+            if not val_per_share.is_finite() or val_per_share <= Decimal(0):
+                raise BusinessValidationError(
+                    f"Configured SHARE_VALUE must be strictly positive and finite, got {val_per_share}"
+                )
+            if val_per_share.as_tuple().exponent < -2:
+                raise BusinessValidationError(
+                    f"Configured SHARE_VALUE must not exceed 2 decimal places, got {val_per_share}"
+                )
 
         old_values = {
             "status": (

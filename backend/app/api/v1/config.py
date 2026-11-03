@@ -11,6 +11,8 @@ See: api_contract.md → System Configuration
 """
 
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,11 +27,12 @@ router = APIRouter()
 
 @router.get("", response_model=list[ConfigValue])
 async def list_current_config(
+    as_of: date | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ConfigValue]:
-    """Retrieve all currently active system configuration values."""
-    records = await config_service.get_current_config(db)
+    """Retrieve all currently active system configuration values (or as-of a specific date)."""
+    records = await config_service.get_current_config(db, as_of=as_of)
     return [ConfigValue.model_validate(r) for r in records]
 
 
@@ -50,11 +53,12 @@ async def get_config_history(
 @router.get("/{key}", response_model=ConfigValue)
 async def get_config_key(
     key: str,
+    as_of: date | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ConfigValue:
-    """Retrieve the active configuration value for a key."""
-    record = await config_service.get(db, key)
+    """Retrieve the active configuration value for a key (or as-of a specific historical date)."""
+    record = await config_service.get(db, key, as_of=as_of)
     return ConfigValue.model_validate(record)
 
 

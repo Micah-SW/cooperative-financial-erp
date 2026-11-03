@@ -6,7 +6,9 @@ See: api_contract.md → Authentication
 """
 
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel, Field, model_validator
 
 from app.core.enums import UserRole
 from app.schemas.user import UserResponse
@@ -42,6 +44,13 @@ class ChangePasswordRequest(BaseModel):
 
     current_password: str = Field(min_length=1, description="Current password")
     new_password: str = Field(min_length=8, description="New password")
+
+    @model_validator(mode="before")
+    @classmethod
+    def handle_old_password(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "old_password" in data and "current_password" not in data:
+            data["current_password"] = data["old_password"]
+        return data
 
 
 class MessageResponse(BaseModel):

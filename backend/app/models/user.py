@@ -31,7 +31,7 @@ class User(CoopBase):
         UniqueConstraint("username", name="uq_users_username"),
         UniqueConstraint("email", name="uq_users_email"),
         CheckConstraint(
-            "role IN ('ADMIN', 'TREASURER', 'VIEWER')",
+            "role IN ('ADMIN', 'OFFICER', 'CASHIER', 'AUDITOR', 'MEMBER', 'TREASURER', 'VIEWER')",
             name="ck_users_role",
         ),
         Index("ix_users_role", "role"),

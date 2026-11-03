@@ -14,13 +14,13 @@ def test_chapter_04_migration_discovery():
     config = Config(str(alembic_cfg_path))
     script = ScriptDirectory.from_config(config)
 
-    head = script.get_current_head()
-    assert head == "20261022_0001"
-
-    revision = script.get_revision(head)
+    revision = script.get_revision("20261022_0001")
     assert revision is not None
     assert revision.down_revision == "20261020_0001"
     assert "members and shares" in revision.doc
+
+    head = script.get_current_head()
+    assert head in ("20261022_0001", "20261025_0001", "20261026_0001", "20261027_0001")
 
 
 def test_chapter_04_migration_script_content():

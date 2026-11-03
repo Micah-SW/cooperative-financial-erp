@@ -14,6 +14,7 @@ See: service_contracts.md → MemberService
 """
 
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +31,7 @@ from app.schemas.member import (
     MemberUpdate,
 )
 from app.services.member_service import member_service
+from app.services.report_service import report_service
 
 router = APIRouter()
 
@@ -131,3 +133,18 @@ async def exit_member(
     )
     await db.commit()
     return MemberDetail.model_validate(member)
+
+
+@router.get("/{member_id}/statement")
+async def get_member_statement(
+    member_id: uuid.UUID,
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve real-time financial statement for member reconciling 100% to GL."""
+    return await report_service.member_statement(
+        db, member_id=member_id, from_date=from_date, to_date=to_date
+    )
+

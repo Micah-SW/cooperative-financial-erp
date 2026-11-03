@@ -9,13 +9,13 @@ Database URL is supplied securely from app.config.settings.
 import asyncio
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.config import settings
 import app.models  # noqa: F401 - Register models with CoopBase.metadata
+from alembic import context
+from app.config import settings
 from app.models.base import CoopBase
 
 # Alembic Config object

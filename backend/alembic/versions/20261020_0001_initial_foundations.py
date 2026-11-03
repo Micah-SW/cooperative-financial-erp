@@ -5,17 +5,18 @@ Revises: None
 Create Date: 2026-10-20 11:35:00
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
+from alembic import op
+
 # revision identifiers, used by Alembic.
 revision: str = "20261020_0001"
-down_revision: Union[str, None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -175,6 +176,9 @@ def downgrade() -> None:
 
     op.drop_index("ix_users_role", table_name="users", schema="coop")
     op.drop_table("users", schema="coop")
+    # Note: We intentionally do NOT execute "DROP SCHEMA IF EXISTS coop CASCADE" here.
+    # The coop schema houses alembic_version (version_table_schema="coop").
+    # Premature schema drop deletes alembic_version before Alembic can record
+    # the downgrade to base, causing "relation coop.alembic_version does not exist".
+    # Complete schema removal belongs to external environment teardown scripts.
 
-    if is_postgres:
-        op.execute("DROP SCHEMA IF EXISTS coop CASCADE")

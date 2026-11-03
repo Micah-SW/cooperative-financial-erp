@@ -113,3 +113,70 @@ async def test_invalid_role_token_returns_401_not_500(client: AsyncClient):
     response = await client.get("/api/v1/auth/me", headers=headers)
     assert response.status_code == 401
     assert response.json()["detail"]["error_code"] == "UNAUTHORIZED"
+
+
+@pytest.mark.asyncio
+async def test_detailed_health_endpoint(client: AsyncClient):
+    """Verify comprehensive health telemetry endpoint at /api/v1/health."""
+    response = await client.get("/api/v1/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "healthy"
+    assert data["app"] == settings.APP_NAME
+    assert data["version"] == settings.APP_VERSION
+    assert "environment" in data
+    assert "uptime_seconds" in data
+    assert isinstance(data["uptime_seconds"], (int, float))
+    assert data["database"]["status"] == "connected"
+    assert "latency_ms" in data["database"]
+    assert "migration" in data
+
+
+def test_production_config_validation():
+    """Verify Settings.validate_production_settings() rejects insecure settings in production."""
+    # Production with default/short secret key must fail
+    bad_secret_settings = settings.model_copy(
+        update={
+            "ENVIRONMENT": "production",
+            "SECRET_KEY": "short-secret",
+            "DEBUG": False,
+            "DATABASE_URL": "postgresql+asyncpg://prod_user:prod_pass@proddb:5432/coop_erp",
+        }
+    )
+    with pytest.raises(ValueError, match="SECRET_KEY must be a cryptographically secure string"):
+        bad_secret_settings.validate_production_settings()
+
+    # Production with DEBUG=True must fail
+    debug_prod_settings = settings.model_copy(
+        update={
+            "ENVIRONMENT": "production",
+            "SECRET_KEY": "a" * 32,
+            "DEBUG": True,
+            "DATABASE_URL": "postgresql+asyncpg://prod_user:prod_pass@proddb:5432/coop_erp",
+        }
+    )
+    with pytest.raises(ValueError, match="DEBUG mode cannot be enabled in production"):
+        debug_prod_settings.validate_production_settings()
+
+    # Production with default development credentials in DATABASE_URL must fail
+    default_db_settings = settings.model_copy(
+        update={
+            "ENVIRONMENT": "production",
+            "SECRET_KEY": "a" * 32,
+            "DEBUG": False,
+            "DATABASE_URL": "postgresql+asyncpg://coop_user:coop_password@localhost:5432/coop_erp",
+        }
+    )
+    with pytest.raises(ValueError, match="Default development credentials or localhost"):
+        default_db_settings.validate_production_settings()
+
+    # Valid production settings pass without error
+    valid_prod_settings = settings.model_copy(
+        update={
+            "ENVIRONMENT": "production",
+            "SECRET_KEY": "cryptographically-secure-key-32chars!",
+            "DEBUG": False,
+            "DATABASE_URL": "postgresql+asyncpg://coop_prod:StrongProdPass456!@db-prod.internal:5432/coop_erp",
+        }
+    )
+    valid_prod_settings.validate_production_settings()

@@ -1,10 +1,19 @@
-/**
- * Auth API module.
- *
- * Endpoints:
- *   - login(username, password) → { access_token, user }
- *   - getMe() → UserResponse
- *   - changePassword(current, new) → void
- *
- * TODO (Gemini): Implement typed API calls
- */
+import { apiGet, apiPost } from './client';
+import {
+  ChangePasswordRequest,
+  LoginRequest,
+  LoginResponse,
+  MessageResponse,
+  UserResponse,
+} from '../types';
+
+export const authApi = {
+  login: (credentials: LoginRequest): Promise<LoginResponse> =>
+    apiPost<LoginResponse>('/auth/login', credentials),
+
+  getMe: (): Promise<UserResponse> =>
+    apiGet<UserResponse>('/auth/me'),
+
+  changePassword: (data: ChangePasswordRequest): Promise<MessageResponse> =>
+    apiPost<MessageResponse>('/auth/change-password', data),
+};

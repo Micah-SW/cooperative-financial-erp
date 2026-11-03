@@ -237,3 +237,28 @@ async def test_cannot_demote_or_deactivate_sole_active_admin(
             actor_id=fake_actor_id,
         )
 
+
+@pytest.mark.asyncio
+async def test_create_user_with_expanded_roles(client: AsyncClient, admin_headers: dict[str, str]):
+    """Verify administrator can create users with all 7 expanded roles (FR-06)."""
+    roles = [
+        UserRole.OFFICER,
+        UserRole.CASHIER,
+        UserRole.AUDITOR,
+        UserRole.MEMBER,
+        UserRole.TREASURER,
+        UserRole.VIEWER,
+    ]
+    for r in roles:
+        payload = {
+            "username": f"user_{r.value.lower()}_{uuid.uuid4().hex[:4]}",
+            "email": f"{r.value.lower()}_{uuid.uuid4().hex[:4]}@coop.local",
+            "full_name": f"Test {r.value.capitalize()}",
+            "role": r.value,
+            "password": "StrongPassword123!",
+        }
+        res = await client.post("/api/v1/users", json=payload, headers=admin_headers)
+        assert res.status_code == 201
+        assert res.json()["role"] == r.value
+
+

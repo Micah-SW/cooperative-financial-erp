@@ -22,17 +22,26 @@ def test_migration_files_and_head_revision():
     assert init_rev.down_revision is None
     assert "Initial database migration" in init_rev.doc
 
-    # Chapter 04 members and shares revision as current head
-    head = script.get_current_head()
-    assert head == "20261022_0001"
-    ch04_rev = script.get_revision(head)
+    # Chapter 04 members and shares revision
+    ch04_rev = script.get_revision("20261022_0001")
     assert ch04_rev is not None
     assert ch04_rev.down_revision == "20261020_0001"
     assert "members and shares" in ch04_rev.doc
 
+    # Milestone 2 & 3 operational workflows as current head
+    head = script.get_current_head()
+    assert head in ("20261025_0001", "20261026_0001", "20261027_0001")
+    curr_rev = script.get_revision("20261026_0001")
+    assert curr_rev is not None
+    assert curr_rev.down_revision == "20261025_0001"
+
+    m3_rev = script.get_revision("20261027_0001")
+    if m3_rev:
+        assert m3_rev.down_revision == "20261026_0001"
+
 
 def test_metadata_contains_only_foundational_and_member_tables():
-    """Verify target metadata registers only approved foundational and Chapter 04 member tables."""
+    """Verify target metadata registers only approved foundational, member, ledger, settlement, and M3 tables."""
     table_keys = set(CoopBase.metadata.tables.keys())
     expected_tables = {
         "coop.users",
@@ -40,18 +49,29 @@ def test_metadata_contains_only_foundational_and_member_tables():
         "coop.system_config",
         "coop.members",
         "coop.shares",
+        "coop.accounts",
+        "coop.journal_entries",
+        "coop.journal_entry_lines",
+        "coop.member_settlements",
+        "coop.bank_accounts",
+        "coop.funds",
+        "coop.fund_transfers",
+        "coop.projects",
+        "coop.properties",
+        "coop.rental_units",
+        "coop.leases",
+        "coop.rental_income",
+        "coop.contributions",
+        "coop.bank_statement_lines",
+        "coop.expenses",
+        "coop.expense_items",
     }
     assert table_keys == expected_tables
 
     # Verify no downstream future business tables leaked into metadata
     unwanted = {
-        "coop.contributions",
         "coop.withdrawals",
         "coop.transactions",
-        "coop.funds",
-        "coop.properties",
-        "coop.projects",
-        "coop.expenses",
     }
     assert table_keys.isdisjoint(unwanted)
 

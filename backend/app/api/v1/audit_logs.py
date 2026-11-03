@@ -33,10 +33,10 @@ async def list_audit_logs(
     to_date: datetime | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=25, ge=1, le=100),
-    admin_user: User = Depends(require_role(UserRole.ADMIN)),
+    current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.AUDITOR)),
     db: AsyncSession = Depends(get_db),
 ) -> PaginatedResult[AuditLogResponse]:
-    """Query system audit trail entries (ADMIN only)."""
+    """Query system audit trail entries (ADMIN and AUDITOR)."""
     filters = {
         "user_id": user_id,
         "entity_type": entity_type,

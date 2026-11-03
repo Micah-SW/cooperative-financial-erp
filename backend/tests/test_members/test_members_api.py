@@ -14,17 +14,38 @@ from app.models.user import User
 
 
 async def _open_membership(db_session: AsyncSession, admin_user: User):
-    """Seed MEMBERSHIP_OPEN=true and default share settings."""
-    cfg = SystemConfig(
-        id=uuid.uuid4(),
-        config_key="MEMBERSHIP_OPEN",
-        config_value="true",
-        value_type="BOOLEAN",
-        description="Allow membership registration",
-        effective_from=date(2020, 1, 1),
-        created_by=admin_user.id,
-    )
-    db_session.add(cfg)
+    """Seed MEMBERSHIP_OPEN=true and required share settings."""
+    configs = [
+        SystemConfig(
+            id=uuid.uuid4(),
+            config_key="MEMBERSHIP_OPEN",
+            config_value="true",
+            value_type="BOOLEAN",
+            description="Allow membership registration",
+            effective_from=date(2020, 1, 1),
+            created_by=admin_user.id,
+        ),
+        SystemConfig(
+            id=uuid.uuid4(),
+            config_key="SHARE_VALUE",
+            config_value="5000.00",
+            value_type="DECIMAL",
+            description="Default share value",
+            effective_from=date(2020, 1, 1),
+            created_by=admin_user.id,
+        ),
+        SystemConfig(
+            id=uuid.uuid4(),
+            config_key="SHARES_PER_MEMBER",
+            config_value="12",
+            value_type="INTEGER",
+            description="Default shares per member",
+            effective_from=date(2020, 1, 1),
+            created_by=admin_user.id,
+        ),
+    ]
+    for cfg in configs:
+        db_session.add(cfg)
     await db_session.commit()
 
 

@@ -37,6 +37,20 @@ include = ["app*"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+pythonpath = [".", ".."]
+markers = [
+    "postgres: integration tests requiring a live PostgreSQL test database",
+    "integration: end-to-end service or API integration tests",
+    "tier1: Tier 1 Feature Coverage tests",
+    "tier2: Tier 2 Boundary & Corner Case tests",
+    "tier3: Tier 3 Cross-Feature Combination tests",
+    "tier4: Tier 4 Real-World Operational Scenario tests",
+    "m1: Milestone 1 Foundation & RBAC tests",
+    "m2: Milestone 2 Double-Entry Ledger tests",
+    "m3: Milestone 3 Operational Workflows tests",
+    "m4: Milestone 4 Frontend & Reports tests",
+    "m5: Milestone 5 Security, Audit & Production tests",
+]
 
 [tool.ruff]
 target-version = "py311"
@@ -63,6 +77,7 @@ extend-immutable-calls = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F841", "BLE001"]
 # Intentional pass statements in future business-service skeletons deferred to subsequent chapters
 "app/services/contribution_service.py" = ["PIE790"]
 "app/services/expense_service.py" = ["PIE790"]

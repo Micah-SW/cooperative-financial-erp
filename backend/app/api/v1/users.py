@@ -74,6 +74,7 @@ async def get_user_by_id(
     return UserResponse.model_validate(user)
 
 
+@router.put("/{user_id}", response_model=UserResponse)
 @router.patch("/{user_id}", response_model=UserResponse)
 async def update_user(
     user_id: uuid.UUID,

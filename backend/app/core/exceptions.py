@@ -85,8 +85,13 @@ class InvalidStateTransitionError(CoopException):
 class DuplicateError(CoopException):
     """Duplicate value for a unique field."""
 
-    def __init__(self, field: str, value: str):
+    def __init__(self, field: str, value: str | None = None):
+        if value is not None:
+            msg = f"Duplicate value for {field}: '{value}'"
+        else:
+            msg = field
         super().__init__(
-            f"Duplicate value for {field}: '{value}'",
+            msg,
             error_code="DUPLICATE",
         )
+
