@@ -8,6 +8,7 @@ import {
   Card,
   Badge,
   Modal,
+  KpiCard,
   FormField,
   MoneyInput,
   MoneyDisplay,
@@ -29,6 +30,20 @@ export const FundsPage: React.FC = () => {
   const canTransfer = user?.role === 'ADMIN' || user?.role === 'TREASURER';
 
   const [funds, setFunds] = useState<FundResponse[]>([]);
+
+  const kpis = React.useMemo(() => {
+    const operatingFund = funds.find((f) => f.fund_type === 'OPERATING' || f.name.toLowerCase().includes('operating'));
+    const projectFund = funds.find((f) => f.fund_type === 'PROJECT' || f.name.toLowerCase().includes('mall'));
+    const rentalFund = funds.find((f) => f.fund_type === 'RENTAL_INCOME' || f.name.toLowerCase().includes('rental'));
+    const totalBalance = funds.reduce((acc, curr) => acc + (parseFloat(curr.current_balance) || 0), 0);
+
+    return {
+      totalCapital: totalBalance.toFixed(2),
+      operatingBal: operatingFund?.current_balance || '0.00',
+      projectBal: projectFund?.current_balance || '0.00',
+      rentalBal: rentalFund?.current_balance || '0.00',
+    };
+  }, [funds]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -124,6 +139,39 @@ export const FundsPage: React.FC = () => {
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
+
+      {/* Institutional KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          title="Total Ring-Fenced Capital"
+          value={`ETB ${parseFloat(kpis.totalCapital).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={PiggyBank}
+          variant="default"
+          subtitle="All restricted & common funds"
+        />
+        <KpiCard
+          title="Operating Fund Liquidity"
+          value={`ETB ${parseFloat(kpis.operatingBal).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={PiggyBank}
+          variant="primary"
+          subtitle="Unrestricted operational float"
+        />
+        <KpiCard
+          title="Restricted Project Fund"
+          value={`ETB ${parseFloat(kpis.projectBal).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={ShieldCheck}
+          variant="default"
+          subtitle="Mall construction milestone pool"
+        />
+        <KpiCard
+          title="Rental Surplus & Escrow"
+          value={`ETB ${parseFloat(kpis.rentalBal).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={Lock}
+          variant="success"
+          subtitle="UBR-3 segregated union reserve"
+        />
+      </div>
+
 
       {/* Ring-Fencing Compliance Callout */}
       <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-3 text-xs text-emerald-950">

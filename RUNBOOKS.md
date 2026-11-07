@@ -362,80 +362,146 @@ curl -s http://localhost/api/v1/health | jq .
 
 ---
 
-## 7. Automated Backup, Verification & Disaster Recovery
+## 7. 3-2-1-1-0 Automated Backup, WAL Archiving & Point-In-Time Disaster Recovery
 
-### 7.1 Automated Backup Script Overview
-The system provides dual cross-platform backup scripts supporting SHA-256 cryptographic verification and retention pruning:
+### 7.1 The 3-2-1-1-0 Institutional Backup Architecture
+To protect cooperative financial assets and satisfy fintech regulatory standards, the backup subsystem adheres to the **3-2-1-1-0 principle**:
+1. **[3] Three Copies of Data**:
+   - Copy 1: Primary production PostgreSQL database cluster (`coop_pgdata_prod`).
+   - Copy 2: Local hourly encrypted WAL segments + daily base backups (`./backups/daily` and `./backups/wal_archive`).
+   - Copy 3: Secondary off-site / cloud encrypted replica vault.
+2. **[2] Two Different Storage Media**:
+   - Medium 1: High-speed local NVMe SSD storage for primary operational database and staging.
+   - Medium 2: Detached S3-compatible cold object storage / network-isolated vault volume.
+3. **[1] One Off-Site Location**:
+   - Geographically distinct region / offsite cloud facility (AWS S3 / GCS / remote NAS) isolated from local datacenter disasters.
+4. **[1] One Immutable (WORM) / Air-Gapped Copy**:
+   - Configured with Object Lock (Compliance Mode) or GCS Retention Policy (Write Once, Read Many). Backups cannot be modified or deleted even by cluster administrators for 90 days, guaranteeing ransomware immunity.
+5. **[0] Zero Errors on Automated Restore Drills**:
+   - Mandatory routine restoration drills verifying schema integrity, triggers, and 100% financial ledger trial balance equilibrium.
+
+### 7.2 Dedicated Backup Service Role (`coop_backup`)
+Backups execute using a dedicated read-only role with minimal privileges instead of application credentials:
+```sql
+CREATE ROLE coop_backup WITH LOGIN PASSWORD '${BACKUP_USER_PASSWORD}';
+GRANT CONNECT ON DATABASE coop_erp TO coop_backup;
+GRANT USAGE ON SCHEMA coop TO coop_backup;
+GRANT SELECT ON ALL TABLES IN SCHEMA coop TO coop_backup;
+ALTER DEFAULT PRIVILEGES IN SCHEMA coop GRANT SELECT ON TABLES TO coop_backup;
+```
+
+### 7.3 Automated Backup Script Execution & AES-256 Encryption
+Cross-platform backup scripts support streaming gzip compression, AES-256 encryption, and companion SHA-256 verification:
 - Linux / Bash: `scripts/backup_db.sh`
 - Windows / PowerShell: `scripts/backup_db.ps1`
 
-### 7.2 Manual Backup Execution
+#### Execution Examples:
 ```bash
-# Linux Bash Execution
+# Linux Bash Execution with AES-256 Encryption
+export BACKUP_ENCRYPTION_KEY="SecureCoopArchiveKey2026!"
 chmod +x scripts/backup_db.sh
 ./scripts/backup_db.sh
 
-# Or via Docker Compose environment
+# Or via Docker Compose
 docker compose -f infrastructure/docker/docker-compose.prod.yml exec db \
-  pg_dump -U coop_user -d coop_erp --clean --if-exists --no-owner --no-privileges | gzip -9 > backups/coop_erp_manual_$(date +%Y%m%d_%H%M%S).sql.gz
+  pg_dump -U coop_backup -d coop_erp --clean --if-exists --no-owner --no-privileges \
+  | gzip -9 \
+  | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -out backups/daily/coop_erp_backup_$(date +%Y%m%d_%H%M%S).sql.gz.enc -k "$BACKUP_ENCRYPTION_KEY"
+```
+
+```powershell
+# Windows PowerShell Execution with Encryption Key
+.\scripts\backup_db.ps1 -BackupDir "./backups" -RetentionDays 30 -EncryptionKey "SecureCoopArchiveKey2026!"
+```
+
+### 7.4 Automated Cron Schedule (Linux Host)
+Add the following job to `/etc/cron.d/coop_erp_backup`:
+```cron
+# Execute daily encrypted backup at 02:00 AM UTC with 30-day retention
+0 2 * * * coop_backup BACKUP_ENCRYPTION_KEY_FILE=/etc/coop/backup.key /opt/coop_erp/scripts/backup_db.sh >> /var/log/coop_backup.log 2>&1
+```
+
+### 7.5 PostgreSQL Continuous WAL Archiving & Point-In-Time Recovery (PITR)
+
+#### 1. Cluster Configuration (`postgresql.conf`):
+Continuous write-ahead logging (WAL) enables Point-In-Time Recovery to any specific second:
+```ini
+wal_level = replica
+archive_mode = on
+archive_command = 'test ! -f /var/lib/postgresql/wal_archive/%f && cp %p /var/lib/postgresql/wal_archive/%f'
+archive_timeout = 300       # Forces WAL segment rotation every 5 minutes
+max_wal_senders = 10
+wal_keep_size = 1024MB
+```
+
+#### 2. Service Level Objectives:
+- **Recovery Point Objective (RPO)**: $\le 5\text{ minutes}$ (guaranteed by continuous WAL archiving and `archive_timeout = 300`).
+- **Recovery Time Objective (RTO)**: $\le 15\text{ minutes}$ (measured during automated base backup and WAL replay drills).
+
+#### 3. Point-In-Time Recovery (PITR) Execution Procedure:
+When an accidental corruption or catastrophic hardware failure occurs:
+1. **Stop Services**:
+   ```bash
+   docker compose -f infrastructure/docker/docker-compose.prod.yml stop backend db
+   ```
+2. **Quarantine Corrupt Data Directory**:
+   ```bash
+   mv /var/lib/postgresql/data /var/lib/postgresql/data_corrupt_$(date +%Y%m%d_%H%M%S)
+   mkdir -p /var/lib/postgresql/data
+   chmod 700 /var/lib/postgresql/data
+   ```
+3. **Restore Base Backup**:
+   ```bash
+   # Decrypt and extract base backup into empty data directory
+   openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 100000 -in backups/daily/coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz.enc -k "$BACKUP_ENCRYPTION_KEY" \
+     | gunzip -c | psql -U coop_backup -d coop_erp
+   ```
+4. **Configure WAL Replay & Signal Recovery**:
+   Create the recovery signal trigger file:
+   ```bash
+   touch /var/lib/postgresql/data/recovery.signal
+   ```
+   Append replay settings to `/var/lib/postgresql/data/postgresql.auto.conf`:
+   ```ini
+   restore_command = 'cp /var/lib/postgresql/wal_archive/%f %p'
+   recovery_target_time = '2026-11-03 14:30:00 UTC'
+   recovery_target_action = 'promote'
+   ```
+5. **Start PostgreSQL Cluster**:
+   ```bash
+   docker compose -f infrastructure/docker/docker-compose.prod.yml start db
+   ```
+   PostgreSQL replays WAL segments up to `recovery_target_time`, automatically removes `recovery.signal`, and promotes the instance to primary.
+
+### 7.6 Verified Restoration & Automated Financial Reconciliation Playbook
+
+> **⚠️ CRITICAL WARNING**: Database restoration drops and overwrites target data. Always verify companion SHA-256 checksums and stop client traffic before restoring.
+
+#### Restoration Execution:
+```bash
+# Linux Bash Execution (prompts for database name confirmation and decrypts automatically)
+./scripts/restore_db.sh backups/daily/coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz.enc
+
+# Or automated non-interactive run
+./scripts/restore_db.sh backups/daily/coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz.enc --force
 ```
 
 ```powershell
 # Windows PowerShell Execution
-.\scripts\backup_db.ps1 -BackupDir "./backups" -RetentionDays 30
+.\scripts\restore_db.ps1 -BackupFile "backups\daily\coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz.enc"
+
+# Non-interactive automated pipeline
+.\scripts\restore_db.ps1 -BackupFile "backups\daily\coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz.enc" -Force
 ```
 
-### 7.3 Automated Cron Schedule (Linux Host)
-Add the following job to `/etc/cron.d/coop_erp_backup`:
-```cron
-# Execute daily backup at 02:00 AM UTC with 30-day retention
-0 2 * * * root /opt/coop_erp/scripts/backup_db.sh >> /var/log/coop_backup.log 2>&1
-```
-
-### 7.4 Disaster Recovery & Database Restoration Playbook
-
-> **⚠️ CRITICAL WARNING**: Database restoration drops and overwrites all existing data. Always verify the SHA-256 checksum and ensure all applications are stopped before initiating restoration.
-
-#### Recovery Step-by-Step Procedure:
-1. **Quarantine Active Traffic**:
-   Stop backend container to prevent concurrent writes:
-   ```bash
-   docker compose -f infrastructure/docker/docker-compose.prod.yml stop backend
-   ```
-2. **Verify Backup Archive Integrity**:
-   Verify the SHA-256 companion checksum:
-   ```bash
-   sha256sum -c backups/coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz.sha256
-   ```
-3. **Execute Verified Restoration**:
-   ```bash
-   # Linux Bash Execution (prompts for database name confirmation)
-   ./scripts/restore_db.sh backups/coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz
-
-   # Or non-interactively in automated pipelines with --force
-   ./scripts/restore_db.sh backups/coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz --force
-   ```
-
-   ```powershell
-   # Windows PowerShell Execution (prompts for database name confirmation)
-   .\scripts\restore_db.ps1 -BackupFile "backups\coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz"
-
-   # Or non-interactively in automated pipelines with -Force
-   .\scripts\restore_db.ps1 -BackupFile "backups\coop_erp_backup_YYYYMMDD_HHMMSS.sql.gz" -Force
-   ```
-4. **Post-Restoration Sanity Audit**:
-   The script executes sanity checks automatically. Verify the outputs:
-   - Schema `coop` exists.
-   - `coop.alembic_version` matches expected head (`20261027_0001`).
-   - Non-zero counts for `coop.users`, `coop.accounts`, `coop.system_config`, and `coop.journal_entries`.
-5. **Restart Application Services**:
-   ```bash
-   docker compose -f infrastructure/docker/docker-compose.prod.yml start backend
-   ```
-6. **Verify System Health**:
-   ```bash
-   curl -f http://localhost/api/v1/health
-   ```
+#### Automated Financial Ledger Reconciliation Drill:
+Following data restoration, the script executes `python -m app.cli verify-ledger` to independently verify:
+1. **Journal Header-Line Equilibrium**: Validates that all journal entries have $\sum debits == \sum credits$ and line count $\ge 2$.
+2. **Trial Balance Equilibrium**: Validates general ledger equilibrium:
+   $$\sum \text{Debits} == \sum \text{Credits} \quad (\text{Variance} = 0.00)$$
+3. **Share Capital Ledger-to-Registry Reconciliation**: Asserts that Account `3010` (Member Share Capital Equity) equals active member share totals in `coop.shares`.
+4. **Audit Trail Cryptographic Integrity**: Validates continuous SHA-256 hash chaining across all `coop.audit_log` records and Merkle checkpoints.
+If any variance or tampering is detected, restoration fails closed with a non-zero exit code.
 
 ---
 
@@ -476,35 +542,61 @@ Add the following job to `/etc/cron.d/coop_erp_backup`:
    - The system strictly forbids administrators from self-demoting, self-deactivating, or disabling the final remaining active administrator (`BusinessValidationError: Cannot demote or deactivate the last remaining active administrator`).
 
 
-4. **Emergency Administrator Recovery**
+4. **Institutional 2-Person Break-Glass Emergency Recovery (2-of-3 Trustees)**
 
-   The `bootstrap-admin` command is intended exclusively for initial
-   administrator provisioning. It refuses to create another administrator
-   when an ADMIN account already exists.
+   When catastrophic administrative lockout occurs (all active administrators have lost credentials or MFA devices):
+   The platform enforces a cryptographic **2-of-3 Trustee Break-Glass Authorization Protocol** (`coop.trustees` / `coop.break_glass_incidents`).
 
-   It does not provide password-reset functionality and must not be treated
-   as an emergency recovery mechanism.
+   - **No Master Backdoors**: No universal master password, no secret environment bypass, and no single-person override.
+   - **Quorum Requirement**: Requires 2 distinct designated cooperative trustees (e.g. Board Chair, Supervisory Chair, Legal Counsel) to sign off out-of-band or via the CLI.
+   - **Emergency Ephemeral Token**: Once 2 approvals are recorded, an emergency single-use recovery token (15-minute expiration) is issued.
+   - **Mandatory Hardening**: Upon first login, the administrator is forced to rotate credentials and enroll a new MFA device.
 
-   **When another authorized administrator can sign in:**
+   #### Trustee Credential Provisioning & Passphrase Management:
+   Trustees authenticate emergency break-glass requests using individual, high-entropy passphrases verified via bcrypt.
 
-   Use the application's supported administrative user-management workflow
-   to restore access or provision another administrator, provided the
-   workflow supports the required operation. Verify that the action is
-   recorded in the audit trail.
+   ```bash
+   # Initialize or reset the 3 designated trustees with default cooperative passphrases:
+   python -m app.cli bootstrap-trustees
 
-   **When no authorized administrator can sign in:**
+   # Default seeded emergency passphrases (to be rotated in production):
+   # - W/ro Abebech Tadesse (trustee.chair@coop.et): TrusteeChair2026!
+   # - W/ro Almaz Bekele (trustee.supervisory@coop.et): TrusteeSupervisory2026!
+   # - Ato Dawit Yohannes (trustee.legal@coop.et): TrusteeLegal2026!
 
-   The current CLI does not provide a dedicated administrator recovery
-   command. Do not rerun `bootstrap-admin` or directly modify user records
-   as a routine recovery procedure.
+   # Rotate a trustee's emergency passphrase:
+   python -m app.cli set-trustee-passphrase \
+     --trustee-email trustee.chair@coop.et \
+     --passphrase "NewSecureOperationalPassphrase2026!"
+   ```
 
-   Escalate to the designated system owner and use a separately approved
-   and tested recovery procedure.
+   #### CLI Execution Runbook:
+   ```bash
+   # Step 1: Initiate Break-Glass Request
+   python -m app.cli break-glass-initiate \
+     --target-user admin@coop.local \
+     --reason "Catastrophic loss of administrator MFA authenticator device" \
+     --initiator-name "Internal Security Officer" \
+     --initiator-email "security@coop.et"
 
-   **Outstanding operational requirement:** A documented, tested
-   administrator recovery mechanism must be implemented before production
-   deployment.
+   # Step 2: Trustee 1 Approval (Board Chair)
+   python -m app.cli break-glass-approve \
+     --incident-number BG-20261103-XXXX \
+     --trustee-email trustee.chair@coop.et \
+     --passphrase "TrusteeChair2026!"
+
+   # Step 3: Trustee 2 Approval (Supervisory Committee Chair)
+   python -m app.cli break-glass-approve \
+     --incident-number BG-20261103-XXXX \
+     --trustee-email trustee.supervisory@coop.et \
+     --passphrase "TrusteeSupervisory2026!"
+
+   # Step 4: System Verifies 2-of-3 Quorum and Issues Ephemeral Reset Token
+   # Incident transitions to APPROVED status and generates a single-use recovery token
+   ```
 
 ---
-*Document Version: 1.1.0 — Milestone 6 Operational Runbook*  
-*Verified Against Codebase: 2026-10-28*
+*Document Version: 1.2.1 — Milestone 7 Operational Runbook*  
+*Verified Against Codebase: 2026-11-03*
+
+

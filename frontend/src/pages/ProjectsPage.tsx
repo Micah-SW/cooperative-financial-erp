@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { projectsApi, fundsApi } from '../api';
 import { FundResponse, ProjectCreate, ProjectResponse, ProjectUpdate } from '../types';
@@ -10,6 +10,7 @@ import {
   CardContent,
   Badge,
   Modal,
+  KpiCard,
   FormField,
   MoneyInput,
   MoneyDisplay,
@@ -34,6 +35,20 @@ export const ProjectsPage: React.FC = () => {
 
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
   const [funds, setFunds] = useState<FundResponse[]>([]);
+
+  const kpis = useMemo(() => {
+    const totalBudget = projects.reduce((acc, curr) => acc + (parseFloat(curr.budget) || 0), 0);
+    const totalSpent = projects.reduce((acc, curr) => acc + (parseFloat(curr.spent) || 0), 0);
+    const activeCount = projects.filter((p) => p.status === 'UNDER_CONSTRUCTION' || p.status === 'PLANNING').length;
+    const retentionEst = (totalSpent * 0.05).toFixed(2);
+
+    return {
+      totalBudget: totalBudget.toFixed(2),
+      totalSpent: totalSpent.toFixed(2),
+      activeCount,
+      retentionEst,
+    };
+  }, [projects]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -174,6 +189,39 @@ export const ProjectsPage: React.FC = () => {
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
+
+      {/* Institutional KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          title="Total Capital Budget"
+          value={`ETB ${parseFloat(kpis.totalBudget).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={HardHat}
+          variant="default"
+          subtitle="All active development projects"
+        />
+        <KpiCard
+          title="Spent to Date"
+          value={`ETB ${parseFloat(kpis.totalSpent).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={TrendingUp}
+          variant="primary"
+          subtitle="Certified milestone disbursements"
+        />
+        <KpiCard
+          title="Contractor Retention (GL 2030)"
+          value={`ETB ${parseFloat(kpis.retentionEst).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={ShieldCheck}
+          variant="default"
+          subtitle="5% defect liability escrow pool"
+        />
+        <KpiCard
+          title="Active Projects Count"
+          value={kpis.activeCount}
+          icon={HardHat}
+          variant="success"
+          subtitle="Under construction or planning"
+        />
+      </div>
+
 
       {/* Projects Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

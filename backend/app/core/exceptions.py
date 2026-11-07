@@ -38,6 +38,9 @@ class BusinessValidationError(CoopException):
 
 # Alias for backwards compatibility with any early imports
 ValidationError = BusinessValidationError
+NotFoundException = NotFoundError
+NotFoundException = NotFoundError
+ValidationException = BusinessValidationError
 
 
 class AuthenticationError(CoopException):

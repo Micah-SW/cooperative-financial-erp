@@ -342,6 +342,28 @@ def main() -> None:
 
     subparsers.add_parser("bootstrap-config", help="Initialize required cooperative system configuration")
     subparsers.add_parser("bootstrap-coa", help="Initialize canonical Chart of Accounts")
+    subparsers.add_parser("verify-audit", help="Verify cryptographic audit log hash chain and checkpoints")
+    subparsers.add_parser("verify-ledger", help="Verify general ledger equilibrium and share capital reconciliation")
+    subparsers.add_parser("bootstrap-trustees", help="Initialize or reset designated cooperative trustees with default passphrases")
+
+    set_trustee = subparsers.add_parser("set-trustee-passphrase", help="Set or rotate a cooperative trustee passphrase")
+    set_trustee.add_argument("--trustee", "--trustee-email", dest="trustee", required=True, help="Trustee email or trustee UUID")
+    set_trustee.add_argument("--passphrase", required=True, help="New passphrase for trustee")
+
+    bg_init = subparsers.add_parser("break-glass-initiate", help="Initiate 2-person break-glass emergency recovery")
+    bg_init.add_argument("--target-user", required=True, help="Target username, email, or user UUID")
+    bg_init.add_argument("--initiator-name", default="Security Officer", help="Full name of initiator")
+    bg_init.add_argument("--initiator-email", default="security@coop.local", help="Email of initiator")
+    bg_init.add_argument("--reason", required=True, help="Emergency operational justification")
+
+    bg_appr = subparsers.add_parser("break-glass-approve", help="Trustee approval for break-glass incident")
+    bg_appr.add_argument("--incident", "--incident-number", dest="incident", required=True, help="Incident number or incident UUID")
+    bg_appr.add_argument("--trustee", "--trustee-email", dest="trustee", required=True, help="Trustee email or trustee UUID")
+    bg_appr.add_argument("--passphrase", required=True, help="Trustee passphrase")
+    bg_appr.add_argument("--notes", default=None, help="Approval notes")
+
+    bg_stat = subparsers.add_parser("break-glass-status", help="List break-glass incidents")
+    bg_stat.add_argument("--status", default=None, help="Filter by incident status")
 
     args = parser.parse_args()
 
@@ -360,6 +382,229 @@ def main() -> None:
     elif args.command == "bootstrap-coa":
         result = asyncio.run(bootstrap_coa())
         sys.exit(0 if result.get("success") else 1)
+    elif args.command == "verify-audit":
+        success = asyncio.run(cli_verify_audit())
+        sys.exit(0 if success else 1)
+    elif args.command == "verify-ledger":
+        success = asyncio.run(cli_verify_ledger())
+        sys.exit(0 if success else 1)
+    elif args.command == "bootstrap-trustees":
+        success = asyncio.run(cli_bootstrap_trustees())
+        sys.exit(0 if success else 1)
+    elif args.command == "set-trustee-passphrase":
+        success = asyncio.run(cli_set_trustee_passphrase(trustee_identifier=args.trustee, passphrase=args.passphrase))
+        sys.exit(0 if success else 1)
+    elif args.command == "break-glass-initiate":
+        success = asyncio.run(
+            cli_break_glass_initiate(
+                target=args.target_user,
+                name=args.initiator_name,
+                email=args.initiator_email,
+                reason=args.reason,
+            )
+        )
+        sys.exit(0 if success else 1)
+    elif args.command == "break-glass-approve":
+        success = asyncio.run(
+            cli_break_glass_approve(
+                incident=args.incident,
+                trustee=args.trustee,
+                passphrase=args.passphrase,
+                notes=args.notes,
+            )
+        )
+        sys.exit(0 if success else 1)
+    elif args.command == "break-glass-status":
+        success = asyncio.run(cli_break_glass_status(status_filter=args.status))
+        sys.exit(0 if success else 1)
+
+
+async def cli_verify_audit() -> bool:
+    async with async_session_factory() as session:
+        res = await audit_service.verify_chain(session)
+        print("=== Cryptographic Audit Trail Verification ===")
+        print(f"Status              : {'PASS' if res['verified'] else 'FAIL'}")
+        print(f"Total Records       : {res['total_records']}")
+        print(f"Verified Records    : {res['verified_records']}")
+        print(f"Checkpoints Verified: {res['checkpoints_verified']}")
+        if res["errors"]:
+            print(f"Errors ({len(res['errors'])}):")
+            for err in res["errors"]:
+                print(f"  - {err}")
+        return res["verified"]
+
+
+async def cli_verify_ledger() -> bool:
+    from app.services.ledger_verification_service import ledger_verification_service
+
+    async with async_session_factory() as session:
+        res = await ledger_verification_service.verify_ledger_integrity(session)
+        print("=== Financial Ledger Reconciliation & Equilibrium Drill ===")
+        print(f"Overall Status: {res['status']}")
+        for name, data in res["checks"].items():
+            print(f"  [{data['status']}] {name}: {data}")
+        if res["errors"]:
+            print("Errors detected:")
+            for err in res["errors"]:
+                print(f"  - {err}")
+        return res["status"] == "PASS"
+
+
+async def cli_bootstrap_trustees() -> bool:
+    """Bootstrap or reset designated cooperative trustees with verified default passphrases."""
+    from app.core.security import hash_password
+    from app.models.break_glass import Trustee
+
+    default_trustees = [
+        {
+            "id": uuid.UUID("11111111-1111-1111-1111-111111111101"),
+            "full_name": "W/ro Abebech Tadesse",
+            "role_title": "Board Chairperson",
+            "email": "trustee.chair@coop.et",
+            "passphrase": "TrusteeChair2026!",
+        },
+        {
+            "id": uuid.UUID("11111111-1111-1111-1111-111111111102"),
+            "full_name": "W/ro Almaz Bekele",
+            "role_title": "Supervisory Committee Chair",
+            "email": "trustee.supervisory@coop.et",
+            "passphrase": "TrusteeSupervisory2026!",
+        },
+        {
+            "id": uuid.UUID("11111111-1111-1111-1111-111111111103"),
+            "full_name": "Ato Dawit Yohannes",
+            "role_title": "Legal Counsel & External Auditor",
+            "email": "trustee.legal@coop.et",
+            "passphrase": "TrusteeLegal2026!",
+        },
+    ]
+
+    async with async_session_factory() as session:
+        print("=== Bootstrapping Designated Cooperative Trustees ===")
+        for t_info in default_trustees:
+            stmt = select(Trustee).where(
+                (Trustee.id == t_info["id"]) | (Trustee.email == t_info["email"])
+            )
+            res = await session.execute(stmt)
+            trustee = res.scalars().first()
+
+            hashed = hash_password(t_info["passphrase"])
+            if trustee:
+                trustee.full_name = t_info["full_name"]
+                trustee.role_title = t_info["role_title"]
+                trustee.email = t_info["email"]
+                trustee.public_key_or_token_hash = hashed
+                trustee.is_active = True
+                print(f"  [UPDATED] {trustee.full_name} ({trustee.email}) - {trustee.role_title}")
+            else:
+                trustee = Trustee(
+                    id=t_info["id"],
+                    full_name=t_info["full_name"],
+                    role_title=t_info["role_title"],
+                    email=t_info["email"],
+                    public_key_or_token_hash=hashed,
+                    is_active=True,
+                )
+                session.add(trustee)
+                print(f"  [CREATED] {trustee.full_name} ({trustee.email}) - {trustee.role_title}")
+
+        await session.commit()
+        print("Trustee credential provisioning complete. Standard passphrases active.")
+        return True
+
+
+async def cli_set_trustee_passphrase(trustee_identifier: str, passphrase: str) -> bool:
+    """Set or rotate the passphrase for an individual cooperative trustee."""
+    from app.core.security import hash_password
+    from app.models.break_glass import Trustee
+
+    async with async_session_factory() as session:
+        is_uuid = False
+        try:
+            val_uuid = uuid.UUID(trustee_identifier)
+            is_uuid = True
+        except ValueError:
+            pass
+
+        if is_uuid:
+            stmt = select(Trustee).where(Trustee.id == val_uuid)
+        else:
+            stmt = select(Trustee).where(Trustee.email == trustee_identifier)
+
+        res = await session.execute(stmt)
+        trustee = res.scalars().first()
+        if not trustee:
+            print(f"Error: Trustee '{trustee_identifier}' not found.")
+            return False
+
+        trustee.public_key_or_token_hash = hash_password(passphrase)
+        trustee.is_active = True
+        await session.commit()
+        print(f"Passphrase updated successfully for trustee: {trustee.full_name} ({trustee.email})")
+        return True
+
+
+async def cli_break_glass_initiate(target: str, name: str, email: str, reason: str) -> bool:
+    from app.services.break_glass_service import break_glass_service
+
+    async with async_session_factory() as session:
+        inc = await break_glass_service.initiate_incident(
+            session,
+            target_user_identifier=target,
+            initiator_name=name,
+            initiator_email=email,
+            reason=reason,
+            client_ip="127.0.0.1",
+        )
+        await session.commit()
+        print("=== Break-Glass Incident Initiated ===")
+        print(f"Incident Number   : {inc.incident_number}")
+        print(f"Target User ID    : {inc.target_user_id}")
+        print(f"Status            : {inc.status}")
+        print(f"Approvals Required: {inc.approvals_required}")
+        print(f"Expires At        : {inc.expires_at.isoformat()}")
+        print("Share the Incident Number with designated trustees for 2-person authorization.")
+        return True
+
+
+async def cli_break_glass_approve(
+    incident: str, trustee: str, passphrase: str, notes: str | None = None
+) -> bool:
+    from app.services.break_glass_service import break_glass_service
+
+    async with async_session_factory() as session:
+        res = await break_glass_service.approve_incident(
+            session,
+            incident_identifier=incident,
+            trustee_identifier=trustee,
+            passphrase=passphrase,
+            ip_address="127.0.0.1",
+            notes=notes,
+        )
+        await session.commit()
+        print("=== Break-Glass Approval Recorded ===")
+        print(f"Incident          : {res['incident_number']}")
+        print(f"Status            : {res['status']}")
+        print(f"Approvals Recorded: {res['approvals_recorded']}/{res['approvals_required']}")
+        print(f"Quorum Met        : {res['is_quorum_met']}")
+        if res.get("emergency_token"):
+            print(f"\nEMERGENCY RECOVERY TOKEN (15m validity):\n{res['emergency_token']}\n")
+        print(f"Message           : {res['message']}")
+        return True
+
+
+async def cli_break_glass_status(status_filter: str | None = None) -> bool:
+    from app.services.break_glass_service import break_glass_service
+
+    async with async_session_factory() as session:
+        incidents = await break_glass_service.list_incidents(session, status_filter=status_filter)
+        print(f"=== Break-Glass Incidents ({len(incidents)}) ===")
+        for inc in incidents:
+            print(
+                f"[{inc.status}] {inc.incident_number} (Target: {inc.target_user_id}, "
+                f"Initiator: {inc.initiator_email}, Expires: {inc.expires_at})"
+            )
+        return True
 
 
 if __name__ == "__main__":

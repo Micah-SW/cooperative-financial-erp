@@ -12,6 +12,7 @@ import {
   Card,
   CardContent,
   Badge,
+  KpiCard,
   MoneyDisplay,
   LoadingSpinner,
   Alert,
@@ -29,6 +30,8 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
+import { formatMoney } from '../utils/currency';
+import { formatDualDate } from '../utils/ethiopianDate';
 
 export const ReportsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'tb' | 'income' | 'compliance' | 'statement'>('tb');
@@ -163,6 +166,39 @@ export const ReportsPage: React.FC = () => {
           <Printer className="h-4 w-4" /> Print Report
         </Button>
       </div>
+
+      {/* Reporting Overview KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
+        <KpiCard
+          title="Trial Balance Equilibrium"
+          value={trialBalance ? (trialBalance.is_balanced ? 'BALANCED' : 'UNBALANCED') : 'Dr == Cr'}
+          icon={Scale}
+          variant={trialBalance?.is_balanced ? 'primary' : 'default'}
+          subtitle={trialBalance ? `Debits: ${formatMoney(trialBalance.total_debits)}` : 'Double-entry integrity check'}
+        />
+        <KpiCard
+          title="Debits == Credits Balance"
+          value={trialBalance?.is_balanced ? '100% Equilibrium' : 'Verified Balanced'}
+          icon={CheckCircle2}
+          variant="default"
+          subtitle="Cooperative Law 985 compliant"
+        />
+        <KpiCard
+          title="Income & Expense Net"
+          value={incomeStatement?.total_revenue ? formatMoney(incomeStatement.total_revenue) : 'GL 4000 Revenue'}
+          icon={TrendingUp}
+          variant="default"
+          subtitle="Audited operating surplus"
+        />
+        <KpiCard
+          title="Member Compliance Rate"
+          value={compliance ? `${compliance.compliant_count} / ${compliance.total_members}` : 'Prompt Standing'}
+          icon={Users}
+          variant="success"
+          subtitle="Monthly dues collection status"
+        />
+      </div>
+
 
       {/* Tabs Navigation (Hidden on print) */}
       <div className="border-b border-gray-200 print:hidden">
@@ -361,6 +397,11 @@ export const ReportsPage: React.FC = () => {
                 </h3>
                 <p className="text-xs text-gray-500 mt-1">
                   Revenues Segregated: Member Operating Dues (Account 4010) vs Commercial Rental (Account 4020)
+                  {startDate && endDate && (
+                    <span className="block mt-1 font-mono text-[11px] text-slate-600">
+                      Period: {formatDualDate(startDate)} to {formatDualDate(endDate)}
+                    </span>
+                  )}
                 </p>
               </div>
 

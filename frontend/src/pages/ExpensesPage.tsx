@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { expensesApi, fundsApi, bankApi } from '../api';
 import {
   BankAccountResponse,
@@ -14,6 +15,7 @@ import {
   DataTable,
   Badge,
   Modal,
+  KpiCard,
   FormField,
   MoneyInput,
   MoneyDisplay,
@@ -34,6 +36,7 @@ import { getErrorMessage } from '../api/client';
 
 export const ExpensesPage: React.FC = () => {
   const { user } = useAuth();
+  const { toast } = useToast();
   const canApprove =
     user?.role === 'ADMIN' || user?.role === 'OFFICER' || user?.role === 'TREASURER';
   const canDisburse =
@@ -46,6 +49,20 @@ export const ExpensesPage: React.FC = () => {
     per_page: 25,
     pages: 1,
   });
+
+  const kpis = useMemo(() => {
+    const pending = expensesData.items.filter((e) => e.status === 'SUBMITTED');
+    const approved = expensesData.items.filter((e) => e.status === 'APPROVED');
+    const disbursed = expensesData.items.filter((e) => e.status === 'DISBURSED');
+    const totalDisbursedAmt = disbursed.reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
+
+    return {
+      pendingCount: pending.length,
+      approvedCount: approved.length,
+      disbursedCount: disbursed.length,
+      totalDisbursed: totalDisbursedAmt.toFixed(2),
+    };
+  }, [expensesData.items]);
   const [funds, setFunds] = useState<FundResponse[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankAccountResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -144,14 +161,15 @@ export const ExpensesPage: React.FC = () => {
 
   const handleApprove = async (expense: ExpenseResponse) => {
     if (expense.created_by === user?.id) {
-      alert('Maker-Checker Violation: You cannot approve an expense voucher created by yourself.');
+      toast.error('Maker-Checker Violation: You cannot approve an expense voucher created by yourself.');
       return;
     }
     try {
       await expensesApi.approveExpense(expense.id, { notes: 'Approved by authorized officer' });
+      toast.success('Expense voucher approved.');
       loadExpenses();
     } catch (err: unknown) {
-      alert('Approval failed: ' + getErrorMessage(err));
+      toast.error('Approval failed: ' + getErrorMessage(err));
     }
   };
 
@@ -328,6 +346,39 @@ export const ExpensesPage: React.FC = () => {
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
+
+      {/* KPI Overview Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          title="Awaiting Authorization"
+          value={kpis.pendingCount}
+          icon={Receipt}
+          variant="default"
+          subtitle="Submitted vouchers in queue"
+        />
+        <KpiCard
+          title="Approved Vouchers"
+          value={kpis.approvedCount}
+          icon={CheckCircle}
+          variant="primary"
+          subtitle="Ready for cashier disbursement"
+        />
+        <KpiCard
+          title="Disbursed Vouchers"
+          value={kpis.disbursedCount}
+          icon={CreditCard}
+          variant="default"
+          subtitle="Finalized & journalized to GL"
+        />
+        <KpiCard
+          title="Total Disbursed Volume"
+          value={`ETB ${parseFloat(kpis.totalDisbursed).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={Receipt}
+          variant="success"
+          subtitle="Net expenditure outflow"
+        />
+      </div>
+
 
       {/* Maker-Checker Segregation Notice */}
       <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3 text-xs text-amber-950">

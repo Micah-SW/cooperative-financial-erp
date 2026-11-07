@@ -10,11 +10,14 @@ import {
   UserResponse,
   UserRole,
 } from '../types';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import {
   Button,
   DataTable,
   Badge,
   Modal,
+  ConfirmationModal,
   FormField,
   LoadingSpinner,
   Alert,
@@ -34,7 +37,14 @@ import {
 import { getErrorMessage } from '../api/client';
 
 export const SettingsPage: React.FC = () => {
+  const { user } = useAuth();
+  const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'users' | 'config' | 'audit'>('users');
+
+  // Deactivation confirmation modal state
+  const [deactivateTarget, setDeactivateTarget] = useState<UserResponse | null>(null);
+  const [isDeactivateModalOpen, setIsDeactivateModalOpen] = useState(false);
+  const [isDeactivating, setIsDeactivating] = useState(false);
 
   // ==========================================
   // USERS TAB STATE
@@ -166,13 +176,33 @@ export const SettingsPage: React.FC = () => {
   };
 
   // Handle User Deactivate
-  const handleDeactivate = async (u: UserResponse) => {
-    if (!window.confirm(`Deactivate user account @${u.username}?`)) return;
+  const handleDeactivate = (u: UserResponse) => {
+    const activeAdminCount = usersData.items.filter((x) => x.role === 'ADMIN' && x.is_active).length;
+    if (u.id === user?.id) {
+      toast.error('Self-Protection Guard: You cannot deactivate your own administrative account.');
+      return;
+    }
+    if (u.role === 'ADMIN' && activeAdminCount <= 1) {
+      toast.error('Last-Admin Guard: Cannot deactivate the sole active system administrator.');
+      return;
+    }
+    setDeactivateTarget(u);
+    setIsDeactivateModalOpen(true);
+  };
+
+  const confirmDeactivate = async () => {
+    if (!deactivateTarget) return;
+    setIsDeactivating(true);
     try {
-      await usersApi.deactivateUser(u.id);
+      await usersApi.deactivateUser(deactivateTarget.id);
+      toast.success(`User account @${deactivateTarget.username} successfully deactivated.`);
+      setIsDeactivateModalOpen(false);
+      setDeactivateTarget(null);
       loadUsers();
     } catch (err: unknown) {
-      alert('Deactivation failed: ' + getErrorMessage(err));
+      toast.error('Deactivation failed: ' + getErrorMessage(err));
+    } finally {
+      setIsDeactivating(false);
     }
   };
 
@@ -210,7 +240,7 @@ export const SettingsPage: React.FC = () => {
       const h = await configApi.getConfigHistory(key);
       setConfigHistoryData(h);
     } catch (err: unknown) {
-      alert('Failed to load history: ' + getErrorMessage(err));
+      toast.error('Failed to load history: ' + getErrorMessage(err));
     } finally {
       setHistoryLoading(false);
     }
@@ -680,6 +710,38 @@ export const SettingsPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      {/* Deactivation Confirmation Modal */}
+      <ConfirmationModal
+        isOpen={isDeactivateModalOpen}
+        onClose={() => {
+          if (!isDeactivating) {
+            setIsDeactivateModalOpen(false);
+            setDeactivateTarget(null);
+          }
+        }}
+        onConfirm={confirmDeactivate}
+        title="Confirm User Account Deactivation"
+        variant="danger"
+        isLoading={isDeactivating}
+        confirmText={isDeactivating ? 'Deactivating...' : 'Deactivate User'}
+        cancelText="Cancel"
+        message={
+          deactivateTarget ? (
+            <div>
+              <p>
+                Are you sure you want to deactivate the user account for{' '}
+                <strong>{deactivateTarget.full_name}</strong> (@{deactivateTarget.username})?
+              </p>
+              <p className="mt-2 text-xs text-rose-700 dark:text-rose-400">
+                This user will immediately lose system access and active session credentials.
+              </p>
+            </div>
+          ) : (
+            'Are you sure you want to deactivate this account?'
+          )
+        }
+      />
     </div>
   );
 };

@@ -16,6 +16,7 @@ import {
   CardContent,
   Badge,
   Modal,
+  KpiCard,
   FormField,
   MoneyInput,
   MoneyDisplay,
@@ -28,8 +29,11 @@ import {
   Plus,
   Receipt,
   ShieldCheck,
+  Building2,
 } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
+import { formatMoney } from '../utils/currency';
+import { formatDualDate } from '../utils/ethiopianDate';
 
 export const PropertyDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -227,51 +231,29 @@ export const PropertyDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Property Asset Overview Cards */}
+      {/* Property Asset Overview KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <Card className="border-l-4 border-l-emerald-600 bg-white">
-          <CardContent className="p-5">
-            <span className="text-xs uppercase font-bold text-gray-500 tracking-wider">
-              Asset Current Valuation
-            </span>
-            <div className="text-2xl font-bold font-mono text-gray-900 mt-2">
-              <MoneyDisplay amount={property.current_valuation || property.acquisition_cost} />
-            </div>
-            <p className="text-xs text-gray-500 mt-1">
-              Acquisition Cost: <MoneyDisplay amount={property.acquisition_cost} />
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-l-4 border-l-sky-600 bg-white">
-          <CardContent className="p-5">
-            <span className="text-xs uppercase font-bold text-gray-500 tracking-wider">
-              Occupancy Status
-            </span>
-            <div className="text-2xl font-bold font-mono text-gray-900 mt-2">
-              {units.filter((u) => u.is_occupied).length} / {units.length} Occupied
-            </div>
-            <p className="text-xs text-sky-700 font-medium mt-1">
-              Registered Commercial Rental Units
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-l-4 border-l-indigo-600 bg-white">
-          <CardContent className="p-5">
-            <span className="text-xs uppercase font-bold text-gray-500 tracking-wider">
-              Monthly Rent Roll (Potential)
-            </span>
-            <div className="text-2xl font-bold font-mono text-indigo-700 mt-2">
-              <MoneyDisplay
-                amount={units.reduce((acc, u) => acc + parseFloat(u.monthly_rent || '0'), 0)}
-              />
-            </div>
-            <p className="text-xs text-emerald-600 font-medium mt-1 flex items-center gap-1">
-              <ShieldCheck className="h-4 w-4" /> Account 4020 Union Commercial Revenue
-            </p>
-          </CardContent>
-        </Card>
+        <KpiCard
+          title="Asset Current Valuation"
+          value={formatMoney(property.current_valuation || property.acquisition_cost)}
+          icon={Building2}
+          variant="primary"
+          subtitle={`Acquisition Cost: ${formatMoney(property.acquisition_cost)}`}
+        />
+        <KpiCard
+          title="Occupancy Status"
+          value={`${units.filter((u) => u.is_occupied).length} / ${units.length} Occupied`}
+          icon={ShieldCheck}
+          variant={units.some((u) => u.is_occupied) ? 'success' : 'default'}
+          subtitle="Registered Commercial Rental Units"
+        />
+        <KpiCard
+          title="Monthly Rent Roll (Potential)"
+          value={formatMoney(units.reduce((acc, u) => acc + parseFloat(u.monthly_rent || '0'), 0))}
+          icon={Receipt}
+          variant="accent"
+          subtitle="Account 4020 Union Commercial Revenue"
+        />
       </div>
 
       {/* Commercial Rental Units Table */}
@@ -330,8 +312,8 @@ export const PropertyDetailPage: React.FC = () => {
                           <span className="text-gray-400">—</span>
                         )}
                       </td>
-                      <td className="px-5 py-3.5 text-xs text-gray-500 font-mono">
-                        {u.lease_end || '—'}
+                      <td className="px-5 py-3.5 text-xs text-slate-500 dark:text-slate-400 font-mono">
+                        {u.lease_end ? formatDualDate(u.lease_end) : '—'}
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         {canManage && (

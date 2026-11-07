@@ -75,6 +75,20 @@ CANONICAL_CHART_OF_ACCOUNTS = [
         "description": "Member refundable capital and project contribution obligations",
     },
     {
+        "code": "2030",
+        "name": "Tenant Security Deposit Liability",
+        "account_type": AccountType.LIABILITY,
+        "normal_balance": NormalBalance.CREDIT,
+        "description": "Commercial property tenant security deposits held in escrow",
+    },
+    {
+        "code": "2040",
+        "name": "Contractor Retention Payable",
+        "account_type": AccountType.LIABILITY,
+        "normal_balance": NormalBalance.CREDIT,
+        "description": "Withheld contractor progress milestone retention payments (defect liability escrow)",
+    },
+    {
         "code": "2090",
         "name": "Suspense Account",
         "account_type": AccountType.LIABILITY,

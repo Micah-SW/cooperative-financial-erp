@@ -47,3 +47,8 @@ frontend/build/
 # Local multi-agent orchestration workspace
 .agents/
 
+
+# Runtime document vault data - never commit uploaded documents
+/storage/
+/backend/storage/
+

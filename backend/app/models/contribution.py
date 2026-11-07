@@ -23,6 +23,7 @@ from app.models.base import CoopBase
 
 if TYPE_CHECKING:
     from app.models.bank_account import BankAccount
+    from app.models.contribution_schedule import ContributionSchedule
     from app.models.ledger import JournalEntry
     from app.models.member import Member
     from app.models.user import User
@@ -46,6 +47,13 @@ class Contribution(CoopBase):
         Index("ix_contributions_date", text("contribution_date DESC")),
         Index("ix_contributions_status", "status"),
         Index("ix_contributions_bank_ref", "bank_reference"),
+        Index(
+            "uq_contributions_receipt_number",
+            "receipt_number",
+            unique=True,
+            postgresql_where=text("receipt_number IS NOT NULL"),
+            sqlite_where=text("receipt_number IS NOT NULL"),
+        ),
         {"schema": "coop"},
     )
 
@@ -69,7 +77,13 @@ class Contribution(CoopBase):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verification_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     period_label: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    schedule_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("coop.contribution_schedules.id", ondelete="RESTRICT"), nullable=True
+    )
     receipt_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    receipt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    receipt_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    qr_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("coop.journal_entries.id", ondelete="RESTRICT"), unique=True, nullable=True
@@ -79,6 +93,7 @@ class Contribution(CoopBase):
     )
 
     member: Mapped["Member"] = relationship("Member")
+    schedule: Mapped["ContributionSchedule | None"] = relationship("ContributionSchedule")
     bank_account: Mapped["BankAccount | None"] = relationship("BankAccount")
     verifier: Mapped["User | None"] = relationship("User", foreign_keys=[verified_by])
     creator: Mapped["User"] = relationship("User", foreign_keys=[created_by])

@@ -28,9 +28,9 @@ def test_migration_files_and_head_revision():
     assert ch04_rev.down_revision == "20261020_0001"
     assert "members and shares" in ch04_rev.doc
 
-    # Milestone 2 & 3 operational workflows as current head
+    # Milestone 2, 3, 7 & 8 operational workflows as current head
     head = script.get_current_head()
-    assert head in ("20261025_0001", "20261026_0001", "20261027_0001")
+    assert head in ("20261025_0001", "20261026_0001", "20261027_0001", "20261103_0001", "20261103_0002")
     curr_rev = script.get_revision("20261026_0001")
     assert curr_rev is not None
     assert curr_rev.down_revision == "20261025_0001"
@@ -39,9 +39,13 @@ def test_migration_files_and_head_revision():
     if m3_rev:
         assert m3_rev.down_revision == "20261026_0001"
 
+    m8_rev = script.get_revision("20261103_0002")
+    if m8_rev:
+        assert m8_rev.down_revision == "20261103_0001"
+
 
 def test_metadata_contains_only_foundational_and_member_tables():
-    """Verify target metadata registers only approved foundational, member, ledger, settlement, and M3 tables."""
+    """Verify target metadata registers only approved foundational, member, ledger, settlement, M3, M7, and M8 tables."""
     table_keys = set(CoopBase.metadata.tables.keys())
     expected_tables = {
         "coop.users",
@@ -65,7 +69,28 @@ def test_metadata_contains_only_foundational_and_member_tables():
         "coop.bank_statement_lines",
         "coop.expenses",
         "coop.expense_items",
+        "coop.audit_checkpoints",
+        "coop.trustees",
+        "coop.break_glass_incidents",
+        "coop.break_glass_approvals",
+        "coop.user_recovery_codes",
+        "coop.member_kyc",
+        "coop.contribution_schedules",
+        "coop.bank_statement_batches",
+        "coop.bank_statement_splits",
+        "coop.rent_invoices",
+        "coop.maintenance_work_orders",
+        "coop.project_phases",
+        "coop.contractor_contracts",
+        "coop.project_milestones",
+        "coop.contractor_retentions",
+        "coop.approval_policies",
+        "coop.approval_requests",
+        "coop.board_meetings",
+        "coop.board_resolutions",
+        "coop.document_vault",
     }
+    assert len(table_keys) == 41
     assert table_keys == expected_tables
 
     # Verify no downstream future business tables leaked into metadata

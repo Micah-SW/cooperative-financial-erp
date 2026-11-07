@@ -32,6 +32,7 @@ from app.core.enums import MemberStatus
 from app.models.base import CoopBase
 
 if TYPE_CHECKING:
+    from app.models.member_kyc import MemberKYC
     from app.models.share import Share
     from app.models.user import User
 
@@ -120,7 +121,12 @@ class Member(CoopBase):
         order_by="desc(Share.effective_date), desc(Share.created_at)",
         lazy="selectin",
     )
-    creator: Mapped["User"] = relationship("User")
+    kyc: Mapped["MemberKYC | None"] = relationship(
+        "MemberKYC",
+        back_populates="member",
+        uselist=False,
+    )
+    creator: Mapped["User"] = relationship("User", foreign_keys=[created_by])
 
     @property
     def current_share_count(self) -> int:

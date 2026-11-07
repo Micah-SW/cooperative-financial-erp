@@ -22,6 +22,7 @@ from app.models.base import CoopBase
 
 if TYPE_CHECKING:
     from app.models.bank_account import BankAccount
+    from app.models.bank_statement_batch import BankStatementBatch, BankStatementSplit
     from app.models.ledger import JournalEntry
     from app.models.user import User
 
@@ -59,6 +60,13 @@ class BankStatementLine(CoopBase):
     status: Mapped[str] = mapped_column(
         String(30), default="UNRECONCILED", server_default=text("'UNRECONCILED'"), nullable=False
     )
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("coop.bank_statement_batches.id", ondelete="RESTRICT"), nullable=True
+    )
+    match_confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    match_rule_applied: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    suggested_entity_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    suggested_entity_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     matched_entity_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     matched_entity_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     reconciled_to_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -80,6 +88,8 @@ class BankStatementLine(CoopBase):
     )
 
     bank_account: Mapped["BankAccount | None"] = relationship("BankAccount")
+    batch: Mapped["BankStatementBatch | None"] = relationship("BankStatementBatch", back_populates="lines")
+    splits: Mapped[list["BankStatementSplit"]] = relationship("BankStatementSplit", back_populates="statement_line")
     reconciler: Mapped["User | None"] = relationship("User", foreign_keys=[reconciled_by])
     creator: Mapped["User"] = relationship("User", foreign_keys=[created_by])
     journal_entry: Mapped["JournalEntry | None"] = relationship(

@@ -35,6 +35,7 @@ build-backend = "setuptools.build_meta"
 include = ["app*"]
 
 [tool.pytest.ini_options]
+addopts = "-p no:cacheprovider"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = [".", ".."]
@@ -66,12 +67,16 @@ extend-immutable-calls = [
     "fastapi.Body",
     "fastapi.Header",
     "fastapi.Security",
+    "fastapi.Form",
+    "fastapi.File",
     "Depends",
     "Query",
     "Path",
     "Body",
     "Header",
     "Security",
+    "Form",
+    "File",
     "require_role",
     "app.core.dependencies.require_role",
 ]

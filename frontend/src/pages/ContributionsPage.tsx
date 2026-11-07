@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { contributionsApi, membersApi } from '../api';
 import {
   ContributionCreate,
@@ -13,6 +14,7 @@ import {
   DataTable,
   Badge,
   Modal,
+  KpiCard,
   FormField,
   MoneyInput,
   MoneyDisplay,
@@ -48,6 +50,7 @@ interface BatchRow {
 
 export const ContributionsPage: React.FC = () => {
   const { user } = useAuth();
+  const { toast } = useToast();
   const isAdminOrTreasurer = user?.role === 'ADMIN' || user?.role === 'TREASURER';
   const canVerify =
     user?.role === 'ADMIN' || user?.role === 'OFFICER' || user?.role === 'TREASURER';
@@ -62,6 +65,21 @@ export const ContributionsPage: React.FC = () => {
     per_page: 25,
     pages: 1,
   });
+
+  const kpis = useMemo(() => {
+    const verified = contributionsData.items.filter((c) => c.status === 'VERIFIED');
+    const pending = contributionsData.items.filter((c) => c.status === 'RECORDED');
+    const totalVerifiedAmt = verified.reduce((sum, c) => sum + (parseFloat(c.total_amount) || 0), 0);
+    const totalSavingsPool = verified.reduce((sum, c) => sum + (parseFloat(c.member_amount) || 0), 0);
+    const totalOperatingDues = verified.reduce((sum, c) => sum + (parseFloat(c.operating_amount) || 0), 0);
+
+    return {
+      totalInflow: totalVerifiedAmt.toFixed(2),
+      savingsPool: totalSavingsPool.toFixed(2),
+      operatingDues: totalOperatingDues.toFixed(2),
+      pendingCount: pending.length,
+    };
+  }, [contributionsData.items]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ContributionStatus | ''>('');
@@ -143,9 +161,10 @@ export const ContributionsPage: React.FC = () => {
       await contributionsApi.verifyContribution(contributionId, {
         notes: 'Verified against bank slip',
       });
+      toast.success('Contribution deposit verified and posted to double-entry general ledger.');
       loadContributions();
     } catch (err: unknown) {
-      alert('Verification failed: ' + getErrorMessage(err));
+      toast.error('Verification failed: ' + getErrorMessage(err));
     }
   };
 
@@ -442,6 +461,39 @@ export const ContributionsPage: React.FC = () => {
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
+
+      {/* Institutional KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          title="Verified Inflow Total"
+          value={`ETB ${parseFloat(kpis.totalInflow).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={Coins}
+          variant="default"
+          subtitle="All dual-allocated deposits"
+        />
+        <KpiCard
+          title="Member Savings (GL 2010)"
+          value={`ETB ${parseFloat(kpis.savingsPool).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={Coins}
+          variant="primary"
+          subtitle="ETB 300 / member monthly equity"
+        />
+        <KpiCard
+          title="Operating Dues (GL 4010)"
+          value={`ETB ${parseFloat(kpis.operatingDues).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={Coins}
+          variant="default"
+          subtitle="ETB 50 / member union revenue"
+        />
+        <KpiCard
+          title="Pending Verification Queue"
+          value={kpis.pendingCount}
+          icon={CheckCircle}
+          variant="warning"
+          subtitle="Bank deposit slip cross-checks"
+        />
+
+      </div>
 
       {/* ================================================================= */}
       {/* TAB 1: LIST VIEW                                                  */}

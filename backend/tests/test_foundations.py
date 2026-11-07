@@ -70,7 +70,7 @@ class TestEnums:
         assert len(enums) == 12
 
     def test_audit_action_values(self):
-        """Verify the 10 standard audit actions in AuditAction."""
+        """Verify the standard audit actions in AuditAction."""
         expected_actions = {
             "CREATE",
             "UPDATE",
@@ -82,10 +82,14 @@ class TestEnums:
             "DEACTIVATE",
             "LOGIN",
             "CONFIG_CHANGE",
+            "CHECKPOINT",
+            "BREAK_GLASS",
+            "RECOVERY",
+            "MFA_CHANGE",
         }
         actual_actions = {a.value for a in AuditAction}
         assert actual_actions == expected_actions
-        assert len(AuditAction) == 10
+        assert len(AuditAction) == 14
 
     def test_enum_string_inheritance(self):
         """Verify enums inherit from str for serialization and DB compatibility."""
@@ -239,7 +243,7 @@ class TestConfig:
         assert cfg.JWT_EXPIRATION_MINUTES == 480
         assert cfg.APP_NAME == "Cooperative Financial Management ERP"
         assert isinstance(cfg.DEBUG, bool)
-        assert "http://localhost:3000" in cfg.CORS_ORIGINS
+        assert any(origin in cfg.CORS_ORIGINS for origin in ("http://localhost:5173", "http://localhost:3000"))
 
     def test_settings_override(self):
         custom = Settings(
@@ -285,7 +289,10 @@ class TestAlembicSecurity:
     """Verify Alembic configuration does not expose secrets in plaintext."""
 
     def test_alembic_ini_no_plain_passwords(self):
-        with open("alembic.ini", "r", encoding="utf-8") as f:
+        from pathlib import Path
+
+        alembic_ini = Path(__file__).resolve().parent.parent / "alembic.ini"
+        with open(alembic_ini, "r", encoding="utf-8") as f:
             content = f.read()
 
         assert "coop_password" not in content

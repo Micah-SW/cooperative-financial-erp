@@ -1,4 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { ThemeProvider } from './context/ThemeContext';
+import { LanguageProvider } from './context/LanguageContext';
+import { ToastProvider } from './context/ToastContext';
 import { AuthProvider } from './context/AuthContext';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { Layout } from './components/layout/Layout';
@@ -18,13 +21,21 @@ import {
   FundDetailPage,
   ReportsPage,
   SettingsPage,
+  ApprovalsPage,
+  MemberPortalPage,
+  LeasesPage,
+  GovernancePage,
+  AuditLogsPage,
 } from './pages';
 
 export default function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <Routes>
+      <ThemeProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <ToastProvider>
+              <Routes>
           {/* Public Authentication Route */}
           <Route path="/login" element={<LoginPage />} />
 
@@ -38,6 +49,10 @@ export default function App() {
           >
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<DashboardPage />} />
+
+            {/* Member Self-Service Portal */}
+            <Route path="member-portal" element={<MemberPortalPage />} />
+            <Route path="portal" element={<MemberPortalPage />} />
 
             {/* Members & KYC */}
             <Route
@@ -60,6 +75,16 @@ export default function App() {
             {/* Statements */}
             <Route path="member-statement" element={<MemberStatementPage />} />
             <Route path="my-statement" element={<MemberStatementPage />} />
+
+            {/* Maker-Checker Approvals Queue */}
+            <Route
+              path="approvals"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'OFFICER', 'TREASURER', 'AUDITOR']}>
+                  <ApprovalsPage />
+                </ProtectedRoute>
+              }
+            />
 
             {/* Operations Desks */}
             <Route
@@ -95,6 +120,14 @@ export default function App() {
               }
             />
             <Route
+              path="leases"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'OFFICER', 'CASHIER', 'AUDITOR', 'TREASURER', 'VIEWER']}>
+                  <LeasesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="projects"
               element={
                 <ProtectedRoute allowedRoles={['ADMIN', 'OFFICER', 'CASHIER', 'AUDITOR', 'TREASURER', 'VIEWER']}>
@@ -110,6 +143,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+            <Route path="financials" element={<Navigate to="/funds" replace />} />
             <Route
               path="funds"
               element={
@@ -134,6 +168,30 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="governance"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'OFFICER', 'AUDITOR', 'TREASURER', 'VIEWER', 'MEMBER']}>
+                  <GovernancePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="audit-logs"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'AUDITOR']}>
+                  <AuditLogsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="audit"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'AUDITOR']}>
+                  <AuditLogsPage />
+                </ProtectedRoute>
+              }
+            />
 
             {/* Admin Management Desks */}
             <Route
@@ -146,10 +204,14 @@ export default function App() {
             />
           </Route>
 
+
           {/* Catch-all 404 Route */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
-      </AuthProvider>
+            </ToastProvider>
+          </AuthProvider>
+        </LanguageProvider>
+      </ThemeProvider>
     </BrowserRouter>
   );
 }

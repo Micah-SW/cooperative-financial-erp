@@ -30,6 +30,13 @@ class LoginResponse(BaseModel):
     user: UserResponse = Field(description="Authenticated user details")
 
 
+class TokenResponse(BaseModel):
+    """Generic token response."""
+
+    access_token: str = Field(description="JWT access token")
+    token_type: str = Field(default="bearer", description="Token type")
+
+
 class TokenPayload(BaseModel):
     """Claims contained within a decoded JWT."""
 

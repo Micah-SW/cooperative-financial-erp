@@ -13,3 +13,8 @@ export * from './FundsPage';
 export * from './FundDetailPage';
 export * from './ReportsPage';
 export * from './SettingsPage';
+export * from './ApprovalsPage';
+export * from './MemberPortalPage';
+export * from './LeasesPage';
+export * from './GovernancePage';
+export * from './AuditLogsPage';

@@ -719,6 +719,20 @@ export interface TrialBalanceResponse {
 
 export type TrialBalanceReport = TrialBalanceResponse;
 
+export interface TrialBalanceEquilibriumResponse {
+  total_debits: string | number;
+  total_credits: string | number;
+  is_balanced: boolean;
+  discrepancy: string | number;
+  assets: string | number;
+  liabilities: string | number;
+  equity: string | number;
+  revenue: string | number;
+  expenses: string | number;
+  balance_sheet_equation_holds: boolean;
+  ledger_health_score: string | number;
+}
+
 // ==========================================
 // 14. CONFIGURATION & AUDIT
 // ==========================================

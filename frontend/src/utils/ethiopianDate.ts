@@ -34,6 +34,10 @@ export const ETHIOPIAN_MONTHS: EthiopianMonth[] = [
   { id: 13, en: 'Pagume', am: 'ጳጉሜ', name: 'Pagume', amharic: 'ጳጉሜ' },
 ];
 
+export function isEthiopianLeapYear(year: number): boolean {
+  return (year % 4) === 3;
+}
+
 export function gregorianToJDN(year: number, month: number, day: number): number {
   const a = Math.floor((14 - month) / 12);
   const y = year + 4800 - a;
@@ -127,17 +131,26 @@ export function toGeezNumeral(num: number): string {
   return String(num);
 }
 
-export function formatDualDate(dateInput: string | Date | null | undefined): string {
+export function formatDualDate(
+  dateInput: string | Date | null | undefined,
+  langOrOptions: 'en' | 'am' | { lang?: 'en' | 'am' | string } = 'am'
+): string {
   if (!dateInput) return '—';
+  const lang =
+    typeof langOrOptions === 'object' && langOrOptions !== null
+      ? (langOrOptions.lang === 'en' ? 'en' : 'am')
+      : (langOrOptions === 'en' ? 'en' : 'am');
   const eth = toEthiopianDate(dateInput);
-  const mObj = ETHIOPIAN_MONTHS[eth.month - 1] || { am: `ወር ${eth.month}` };
+  const mObj = ETHIOPIAN_MONTHS[eth.month - 1] || { en: `Month ${eth.month}`, am: `ወር ${eth.month}` };
+  const monthName = lang === 'en' ? (mObj.en || mObj.name || `Month ${eth.month}`) : mObj.am;
+  const era = lang === 'en' ? 'E.C.' : 'ዓ.ም.';
   let gregISO = '';
   if (typeof dateInput === 'string') {
     gregISO = dateInput.split('T')[0];
   } else {
     gregISO = dateInput.toISOString().split('T')[0];
   }
-  return `${gregISO} (${mObj.am} ${eth.day}, ${eth.year} ዓ.ም.)`;
+  return `${gregISO} (${monthName} ${eth.day}, ${eth.year} ${era})`;
 }
 
 export function formatDateWithEthiopian(dateInput: string | Date | null | undefined): string {

@@ -9,6 +9,7 @@ import {
   SuspenseDepositResponse,
   SuspenseReconcileRequest,
 } from '../types';
+import { useToast } from '../context/ToastContext';
 import {
   Button,
   Card,
@@ -17,6 +18,7 @@ import {
   CardContent,
   Badge,
   Modal,
+  KpiCard,
   FormField,
   MoneyInput,
   MoneyDisplay,
@@ -37,10 +39,20 @@ import {
 import { getErrorMessage } from '../api/client';
 
 export const BankReconciliationPage: React.FC = () => {
+  const { toast } = useToast();
   const [bankAccounts, setBankAccounts] = useState<BankAccountResponse[]>([]);
   const [suspenseLines, setSuspenseLines] = useState<SuspenseDepositResponse[]>([]);
   const [members, setMembers] = useState<MemberSummary[]>([]);
   const [properties, setProperties] = useState<PropertyResponse[]>([]);
+
+  const kpis = React.useMemo(() => {
+    const totalSuspenseAmt = suspenseLines.reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
+    return {
+      suspenseTotal: totalSuspenseAmt.toFixed(2),
+      suspenseCount: suspenseLines.length,
+      accountsCount: bankAccounts.length,
+    };
+  }, [suspenseLines, bankAccounts]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -179,15 +191,19 @@ export const BankReconciliationPage: React.FC = () => {
 
     try {
       await bankApi.reconcileSuspense(reconcileTarget.id, payload);
+      toast.success('Suspense transaction cleared and posted successfully.');
       setReconcileModalOpen(false);
       setReconcileTarget(null);
       loadData();
     } catch (err: unknown) {
-      setReconcileError(getErrorMessage(err));
+      const msg = getErrorMessage(err);
+      setReconcileError(msg);
+      toast.error(msg);
     } finally {
       setReconcileSubmitting(false);
     }
   };
+
 
   if (isLoading) {
     return <LoadingSpinner size="lg" text="Loading bank statement lines and suspense holding ledger..." />;
@@ -218,6 +234,39 @@ export const BankReconciliationPage: React.FC = () => {
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
+
+      {/* Institutional KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          title="Active Bank Accounts"
+          value={kpis.accountsCount}
+          icon={Landmark}
+          variant="default"
+          subtitle="CBE primary operational accounts"
+        />
+        <KpiCard
+          title="Suspense Holding (GL 2090)"
+          value={`ETB ${parseFloat(kpis.suspenseTotal).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          icon={Landmark}
+          variant="warning"
+          subtitle="Unidentified inflows parked"
+        />
+        <KpiCard
+          title="Unreferenced Items Count"
+          value={kpis.suspenseCount}
+          icon={ShieldCheck}
+          variant="default"
+          subtitle="Awaiting slip deposit matching"
+        />
+        <KpiCard
+          title="Reconciliation Protocol"
+          value="Phase 1 & 2"
+          icon={CheckCircle2}
+          variant="success"
+          subtitle="Double-entry clearing active"
+        />
+
+      </div>
 
       {/* Active Bank Accounts Summary */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

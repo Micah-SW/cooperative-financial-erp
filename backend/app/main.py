@@ -36,13 +36,11 @@ from app.core.exceptions import (
     InvalidStateTransitionError,
     NotFoundError,
 )
+from app.core.logging import CorrelationIdMiddleware, setup_logging
 from app.database import engine, get_db
 
-# Configure application logging
-logging.basicConfig(
-    level=logging.DEBUG if settings.DEBUG else logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
+# Configure centralized structured JSON logging
+setup_logging(level=logging.DEBUG if settings.DEBUG else logging.INFO)
 logger = logging.getLogger("coop_erp")
 
 app_start_time: datetime | None = None
@@ -89,6 +87,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Correlation ID Middleware (outermost request-tracing wrapper)
+app.add_middleware(CorrelationIdMiddleware)
 
 
 # -----------------------------------------------------------------------------

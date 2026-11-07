@@ -4,6 +4,7 @@ import {
   MemberComplianceReport,
   MemberStatementResponse,
   TrialBalanceResponse,
+  TrialBalanceEquilibriumResponse,
 } from '../types';
 
 export const reportsApi = {
@@ -24,4 +25,8 @@ export const reportsApi = {
     params?: { from_date?: string; to_date?: string }
   ): Promise<MemberStatementResponse> =>
     apiGet<MemberStatementResponse>(`/reports/member/${memberId}/statement`, { params }),
+
+  getEquilibrium: (as_of_date?: string): Promise<TrialBalanceEquilibriumResponse> =>
+    apiGet<TrialBalanceEquilibriumResponse>('/reports/advanced/equilibrium', { params: { as_of_date } }),
 };
+

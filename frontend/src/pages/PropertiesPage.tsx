@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { propertiesApi } from '../api';
@@ -11,6 +11,7 @@ import {
   CardContent,
   Badge,
   Modal,
+  KpiCard,
   FormField,
   MoneyInput,
   MoneyDisplay,
@@ -19,6 +20,7 @@ import {
 } from '../components/ui';
 import { Building2, Plus, ArrowRight, ShieldCheck } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
+import { formatMoney } from '../utils/currency';
 
 export const PropertiesPage: React.FC = () => {
   const navigate = useNavigate();
@@ -27,6 +29,17 @@ export const PropertiesPage: React.FC = () => {
     user?.role === 'ADMIN' || user?.role === 'OFFICER' || user?.role === 'TREASURER';
 
   const [properties, setProperties] = useState<PropertyResponse[]>([]);
+
+  const kpis = useMemo(() => {
+    const totalUnits = properties.reduce((acc, curr) => acc + (curr.total_units || 0), 0);
+    const totalValue = properties.reduce((acc, curr) => acc + (parseFloat(curr.acquisition_cost || '0') || 0), 0);
+
+    return {
+      totalProperties: properties.length,
+      totalUnits,
+      totalValue: totalValue.toFixed(2),
+    };
+  }, [properties]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,6 +127,39 @@ export const PropertiesPage: React.FC = () => {
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
+
+      {/* Institutional KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          title="Total Commercial Properties"
+          value={kpis.totalProperties}
+          icon={Building2}
+          variant="default"
+          subtitle="Real estate holdings"
+        />
+        <KpiCard
+          title="Commercial Rental Units"
+          value={kpis.totalUnits}
+          icon={Building2}
+          variant="primary"
+          subtitle="Shops, booths, and offices"
+        />
+        <KpiCard
+          title="Portfolio Acquisition Cost"
+          value={formatMoney(kpis.totalValue)}
+          icon={ShieldCheck}
+          variant="default"
+          subtitle="GL 1500 real estate asset"
+        />
+        <KpiCard
+          title="Revenue Mandate (UBR-3)"
+          value="100% Union"
+          icon={ShieldCheck}
+          variant="success"
+          subtitle="Zero member dividends"
+        />
+      </div>
+
 
       {/* UBR-3 Callout Banner */}
       <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-3 text-xs text-emerald-950">

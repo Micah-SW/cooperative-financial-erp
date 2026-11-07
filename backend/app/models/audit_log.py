@@ -17,7 +17,7 @@ Business Rules:
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, Uuid, text
+from sqlalchemy import JSON, BigInteger, CheckConstraint, ForeignKey, Index, String, Uuid, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -36,19 +36,53 @@ class AuditLog(CoopBase):
     __table_args__ = (
         CheckConstraint(
             "action IN ('CREATE', 'UPDATE', 'VERIFY', 'REVERSE', 'APPROVE', "
-            "'REJECT', 'EXIT', 'DEACTIVATE', 'LOGIN', 'CONFIG_CHANGE')",
+            "'REJECT', 'EXIT', 'DEACTIVATE', 'LOGIN', 'CONFIG_CHANGE', "
+            "'CHECKPOINT', 'BREAK_GLASS', 'RECOVERY', 'MFA_CHANGE')",
             name="ck_audit_log_action",
         ),
         Index("ix_audit_log_user_id", "user_id"),
         Index("ix_audit_log_entity", "entity_type", "entity_id"),
         Index("ix_audit_log_created_at", text("created_at DESC")),
+        Index("ix_audit_log_sequence_number", "sequence_number"),
+        Index("ix_audit_log_correlation_id", "correlation_id"),
         {"schema": "coop"},
     )
 
-    user_id: Mapped[uuid.UUID] = mapped_column(
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid,
         ForeignKey("coop.users.id"),
+        nullable=True,
+    )
+    sequence_number: Mapped[int | None] = mapped_column(
+        BigInteger,
+        unique=True,
+        nullable=True,
+    )
+    previous_entry_hash: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    entry_hash: Mapped[str] = mapped_column(
+        String(64),
         nullable=False,
+        default="",
+        server_default=text("''"),
+    )
+    correlation_id: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    business_justification: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+    approval_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    user_agent: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
     )
     action: Mapped[str] = mapped_column(String(50), nullable=False)
     entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -67,4 +101,4 @@ class AuditLog(CoopBase):
     )
 
     # Relationships
-    user: Mapped["User"] = relationship("User", back_populates="audit_logs")
+    user: Mapped["User | None"] = relationship("User", back_populates="audit_logs")

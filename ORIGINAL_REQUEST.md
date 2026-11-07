@@ -193,3 +193,95 @@ The user has clarified the exact baseline and gate requirements:
 2. Milestone 2 (Double-Entry Ledger Engine, Chart of Accounts, and Policy Quarantine) was implemented, BUT HAS NOT YET GONE THROUGH FULL ADVERSARIAL AUDITING AND VERIFICATION.
 3. STRICT REQUIREMENT: DO NOT proceed to subsequent chapters (Milestone 3, 4, etc.) until Milestone 2 has been thoroughly checked, verified, and passed through full adversarial auditing (reviewers, challengers, forensic auditor, and victory audit).
 4. Only after Milestone 2 is 100% verified and certified by the adversarial quality gate may the team advance to Milestone 3 (Cooperative Financial Workflows) and beyond.
+
+
+## Follow-up — 2026-11-03T09:27:11Z
+
+Transform the existing working Ethiopian Women's Cooperative ERP (v0.1.0) into a premium, secure, resilient, and extensible financial institution platform (~150 members, ETB currency), without breaking existing financial history or violating cooperative policy boundaries.
+
+Working directory: c:\Users\Cyberpunk\Documents\mom_company_erp
+Integrity mode: development
+
+## Requirements
+
+### R1. Workstream A — Premium Institutional Fintech UX & Design System
+- Establish a comprehensive, institutional fintech design system: typography, accessible color system, spacing scale, interactive components, cards, tables, modals, KPIs, and status badges.
+- Deliver full light and dark themes with persistent user preference and WCAG 2.2 Level AA contrast ratios.
+- Provide responsive desktop, tablet, and mobile layouts with accessible keyboard navigation, visible focus indicators, ARIA screen-reader semantics, and comprehensive form validation.
+- Complete Amharic and English localization readiness with bidirectional Gregorian <-> Ethiopian calendar displays (JDN algorithm) and strict 2-decimal scale ETB currency formatting across all views.
+- Implement global search, contextual notifications, and refined empty, loading, error, and confirmation states.
+
+### R2. Workstream B — Financial Integrity, Tamper-Evident Audit & Operational Logging
+- **Financial Record Integrity:** Preserve double-entry ledger invariants (sum(Dr) == sum(Cr)), append-only historical ledgers, and symmetrical linked reversals.
+- **Business Audit Trail (NIST SP 800-92 / OWASP ASVS):** Structured audit events recording actor, action, entity, timestamp, correlation ID, approval metadata, and business justification. Implement hash-chaining or cryptographic checkpointing for tamper evidence, with automated redaction of sensitive credentials.
+- **Security & Operational Logging:** Centralized, structured JSON logging capturing authentication attempts, RBAC violations, administrative mutations, and operational health, with log flood and injection protection.
+
+### R3. Workstream B — Backup Redundancy, PostgreSQL 18 WAL/PITR & Disaster Recovery
+- Audit and harden existing backup/restore scripts (scripts/backup_db.*, scripts/restore_db.*).
+- Implement the 3-2-1-1-0 backup principle with scheduled database backups, encrypted archives, and separate backup credentials.
+- Implement PostgreSQL 18 continuous WAL archiving and point-in-time recovery (PITR) procedures.
+- Document and empirically verify clean-environment disaster recovery procedures in RUNBOOKS.md, measuring Recovery Point Objective (RPO) and Recovery Time Objective (RTO).
+- Enforce mandatory restore drills with automated database integrity verification and financial ledger reconciliation.
+
+### R4. Workstream B — Stakeholder & Institutional Break-Glass Recovery
+- Build legitimate, auditable recovery workflows for members, staff, and administrators who lose credentials or MFA devices.
+- Design a controlled emergency break-glass recovery mechanism with a two-person authorization procedure (e.g. 2-of-3 designated cooperative trustees) without hardcoding unapproved governance roles or universal backdoors.
+- Implement secure MFA, recovery codes, and credential rotation.
+
+### R5. Workstream C — Prioritized Capability Expansion & Policy Quarantine
+- Prioritize and implement high-value candidate feature modules without creating redundant subsystems:
+  1. Member Self-Service Portal & Digital Profile.
+  2. Contribution Scheduling, Arrears Monitoring & Automated Digital Receipts.
+  3. Advanced Bank Statement Reconciliation & Suspense Inflow Matching.
+  4. Commercial Property, Tenancy Agreements & Maintenance Tracking.
+  5. Mall/Building Capital Project Portfolio & Ring-Fenced Fund Tracking.
+  6. Advanced Multi-Level Maker-Checker Workflows with Audit Trail Linkage.
+  7. Board Governance Resolutions & Secure Document Vault.
+  8. Advanced Financial Reporting (Comparative Periods, Cash Flow, Fund Summaries, Trial Balance Equilibrium).
+- Strictly preserve the Unresolved Business Rules (UBR) register: do not invent exit payout formulas, share reclassifications, unapproved rental dividend splits, or penalty calculations. All policy-dependent paths must fail-closed behind explicit administrative approval gates.
+
+## Acceptance Criteria
+
+### UX, Accessibility & Localization
+- [ ] Complete design system active with consistent components, typography, and spacing across all 15+ pages.
+- [ ] Light and dark themes switch smoothly with WCAG 2.2 Level AA compliance verified across all pages.
+- [ ] Full keyboard navigability (Tab, Shift+Tab, Enter, Escape, Arrow keys) and visible focus outlines on all interactive elements.
+- [ ] Amharic/English language toggle operational; dual Ethiopian/Gregorian dates displayed accurately with Julian Day Number math.
+- [ ] Global search and notification center function with live backend data and zero placeholder mock stubs.
+
+### Security, Audit & Break-Glass Recovery
+- [ ] Business audit trail records actor, action, timestamp, correlation ID, and state diff with SHA-256 hash-chaining / tamper detection.
+- [ ] Passwords, tokens, and PII are recursively redacted from all logs and audit records.
+- [ ] Legitimate account recovery flows operational for members, staff, and administrators.
+- [ ] 2-person break-glass authorization mechanism functional with complete audit logging and trustee sign-off.
+- [ ] OWASP ASVS Level 2 security checks pass (authentication, session revocation, rate limiting, and RBAC matrix).
+
+### Backup Redundancy & Disaster Recovery
+- [ ] Automated encrypted database backup jobs produce valid archives with SHA-256 checksums.
+- [ ] PostgreSQL 18 continuous WAL archiving and point-in-time recovery (PITR) verified in isolated test drills.
+- [ ] Restore drill restores database to a clean instance, verifies foreign keys and constraints, and reconciles financial ledgers to 100% accuracy.
+- [ ] RPO and RTO metrics documented with verified recovery procedures in RUNBOOKS.md.
+
+### Capability Expansion & Financial Integrity
+- [ ] Member self-service, contribution scheduling, advanced bank suspense reconciliation, property leases, and capital project tracking fully operational.
+- [ ] Every financial mutation enforces double-entry equilibrium (sum(debits) == sum(credits)) and generates append-only journal entries.
+- [ ] Maker-Checker segregation (approved_by != created_by) strictly enforced across all disbursement, settlement, and expense actions.
+- [ ] All 25 candidate features mapped to implemented modules or documented in the prioritized UBR policy register.
+- [ ] 100% test pass rate maintained across full backend unit, boundary, adversarial, and E2E test suites with clean linter checks and clean production build.
+
+
+## Directive — 2026-11-04T00:03:20Z
+
+DIRECTIVE FROM PARENT (USER EXPLICIT OVERRIDE):
+The user has confirmed continuation of the master plan following the network interruption and explicitly requested:
+"make the advserial review stricter for this part just incase"
+
+Enforce maximum rigor on the Milestone 8 Adversarial Review Swarm:
+1. Reviewers, Challengers, and Forensic Auditor must subject Milestone 8 (Workstream C) to heightened adversarial probing:
+   - Aggressive edge-case boundary testing on all capability expansion modules.
+   - Strict Maker-Checker segregation enforcement: verify that self-approvals (approver == creator) are rejected at database constraint, service validation, and API levels.
+   - Dual-authorization threshold verification for expenditures > ETB 50,000 (UBR-13).
+   - Strict UBR quarantine enforcement: verify that zero unapproved penalties, interest, share distributions, or payouts are permitted (UBR-2, UBR-3, UBR-9/16, etc.).
+   - Vault encryption robustness: verify AES-256-GCM authenticated encryption, tampering detection, and bad-key rejection.
+   - Ledger equilibrium and float checks: 100% scale-2 Decimal precision, sum(Dr) == sum(Cr) on every financial path.
+2. Advance smoothly through Milestone 8 adversarial certification, and proceed immediately to Milestone 9 (Workstream A: Premium Fintech UX & Design System) and Milestone 10 (Full integration & release acceptance).
