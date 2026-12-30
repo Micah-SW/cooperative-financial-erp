@@ -193,3 +193,44 @@ async def test_member_inquiries(
     assert (await client.get(url, headers=member_headers)).json()["items"][0][
         "reply"
     ] == "Receipt reviewed"
+
+
+@pytest.mark.asyncio
+async def test_journal_cutover(
+    client, db_session, seeded_accounts, officer_headers, treasurer_headers
+):
+    from sqlalchemy import select
+
+    from app.models import BankAccount, JournalEntry
+    from app.services.controls import today
+
+    bank = BankAccount(bank_name="Bank", account_number="12345", account_holder="Test", branch="HQ")
+    db_session.add(bank)
+    await db_session.flush()
+    path = "/api/v1/onboarding/history"
+    csv = f"""reference,date,description,account,debit,credit
+R1,{today()},Legacy rent,1010,40.05,0
+R1,{today()},Legacy rent,4020,0,40.05
+R2,{today()},Legacy bill,5010,20,0
+R2,{today()},Legacy bill,1010,0,20"""
+    body = dict(
+        reference="GL-01", bank=str(bank.id), control_total="60.05", content=csv, mode="journal"
+    )
+
+    async def send(**changes):
+        return await client.post(path, headers=officer_headers, json={**body, **changes})
+
+    assert (await send(control_total="60")).status_code == 409
+    assert (await send(content=csv.replace("4020", "2010"))).status_code == 422
+    assert (await send(content=csv.replace("0,40.05", "0,40.00"))).status_code == 409
+    assert (await send()).status_code == 200
+    assert (await send(preview=False)).status_code == 200
+    assert not await db_session.scalar(select(JournalEntry.id))
+    data = (await client.get("/api/v1/onboarding", headers=treasurer_headers)).json()
+    res = await client.post(
+        path + "/" + data["batches"][0]["id"],
+        headers=treasurer_headers,
+        json={"approve": True, "reason": "Signed opening book"},
+    )
+    assert res.status_code == 200 and res.json()["posted"] == 2, res.text
+    assert (await send(reference="GL-02")).status_code == 409

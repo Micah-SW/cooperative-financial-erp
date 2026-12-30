@@ -4,6 +4,7 @@ import csv
 import io
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -28,6 +29,8 @@ from app.models import (
 from app.schemas.contribution import ContributionCreate
 from app.services.contribution_service import contribution_service
 from app.services.controls import check_open, latest, lock, record, rules, today
+from app.services.cutover import historical_journals
+from app.services.ledger_service import ledger_service
 from app.services.workflows import route_open, routes
 
 router = APIRouter()
@@ -71,14 +74,20 @@ async def state(db: AsyncSession = session, user: User = reader):
             if "access-decision/" + str(x.id) not in decided:
                 requests.append(dict(**x.payload, id=x.id))
     batches = []
+    decisions = {
+        r.key: r.payload
+        for r in await db.scalars(select(Control).where(Control.kind == "cutover-decision"))
+    }
+    reviewed = 0
     for x in await db.scalars(
-        select(Control)
-        .where(Control.kind == "cutover")
-        .order_by(Control.created_at.desc())
-        .limit(30)
+        select(Control).where(Control.kind == "cutover").order_by(Control.created_at.desc())
     ):
-        r = await db.scalar(select(Control).where(Control.key == "cutover/" + str(x.id)))
-        batches.append(dict(id=x.id, **x.payload, decision=r.payload if r else None))
+        decision = decisions.get("cutover/" + str(x.id))
+        if decision:
+            reviewed += 1
+            if reviewed > 30:
+                continue
+        batches.append(dict(id=x.id, **x.payload, decision=decision))
     return {
         "owners": await owners(db),
         "categories": CATEGORIES,
@@ -123,6 +132,7 @@ async def configure(p: Rule, db: AsyncSession = session, user: User = admin):
 
 
 class Import(BaseModel):
+    mode: Literal["contribution", "journal"] = "contribution"
     reference: str = Field(pattern=r"^[a-zA-Z0-9._-]{3,50}$")
     bank: UUID
     control_total: Decimal = Field(gt=0, decimal_places=2, max_digits=15)
@@ -135,6 +145,16 @@ def parse(p):
         rows = list(csv.reader(io.StringIO(p.content.lstrip("\ufeff")), strict=True))
     except csv.Error as exc:
         raise HTTPException(422, "Invalid CSV") from exc
+    if p.mode == "journal":
+        ensure(
+            rows and rows[0] == ["reference", "date", "description", "account", "debit", "credit"],
+            "Use the historical journal template",
+        )
+        ensure(
+            2 < len(rows) <= 101 and all(len(r) == 6 for r in rows[1:]),
+            "Supply 2 to 100 journal lines",
+        )
+        return [[s.strip() for s in r] for r in rows[1:]]
     ensure(
         rows and rows[0] == ["member", "date", "refundable", "operating", "reference"],
         "Use the exact CSV header from the template",
@@ -194,8 +214,13 @@ async def validate(db, rows, bank, total):
 async def stage(p: Import, db: AsyncSession = session, user: User = maker):
     await lock(db, exclusive=True)
     rows = parse(p)
-    items = await validate(db, rows, p.bank, p.control_total)
+    if p.mode == "journal":
+        await historical_journals(db, rows, p.bank, p.control_total)
+        items = []
+    else:
+        items = await validate(db, rows, p.bank, p.control_total)
     payload = {
+        "mode": p.mode,
         "bank": str(p.bank),
         "reference": p.reference,
         "rows": rows,
@@ -232,24 +257,33 @@ async def sign(i: UUID, d: Decision, db: AsyncSession = session, user: User = ch
         ensure(
             officer.is_active and officer.role == "OFFICER", "Originating officer no longer active"
         )
-        items = await validate(db, x["rows"], UUID(x["bank"]), Decimal(x["total"]))
-        ensure([str(v.member_id) for v in items] == x["members"], "Member mapping changed")
-        for v in items:
-            c = await contribution_service.record_contribution(db, v, batch.author)
-            c.bank_account_id = UUID(x["bank"])
-            c.schedule_id = await db.scalar(
-                select(ContributionSchedule.id)
-                .where(
-                    ContributionSchedule.period_start_date <= v.contribution_date,
-                    ContributionSchedule.period_end_date >= v.contribution_date,
+        if x.get("mode") == "journal":
+            journals = await historical_journals(
+                db, x["rows"], UUID(x["bank"]), Decimal(x["total"])
+            )
+            for journal in journals:
+                journal.reference_id = batch.id
+                posted = await ledger_service.post_journal_entry(db, journal, user_id=batch.author)
+                entries.append(str(posted.id))
+        else:
+            items = await validate(db, x["rows"], UUID(x["bank"]), Decimal(x["total"]))
+            ensure([str(v.member_id) for v in items] == x["members"], "Member mapping changed")
+            for v in items:
+                c = await contribution_service.record_contribution(db, v, batch.author)
+                c.bank_account_id = UUID(x["bank"])
+                c.schedule_id = await db.scalar(
+                    select(ContributionSchedule.id)
+                    .where(
+                        ContributionSchedule.period_start_date <= v.contribution_date,
+                        ContributionSchedule.period_end_date >= v.contribution_date,
+                    )
+                    .order_by(ContributionSchedule.period_start_date.desc())
+                    .limit(1)
                 )
-                .order_by(ContributionSchedule.period_start_date.desc())
-                .limit(1)
-            )
-            await contribution_service.verify_contribution(
-                db, c.id, user.id, "History batch " + x["reference"]
-            )
-            entries.append(str(c.journal_entry_id))
+                await contribution_service.verify_contribution(
+                    db, c.id, user.id, "History batch " + x["reference"]
+                )
+                entries.append(str(c.journal_entry_id))
     await record(db, "cutover-decision", user.id, dict(**d.model_dump(), entries=entries), key)
     await db.commit()
     return {"posted": len(entries)}

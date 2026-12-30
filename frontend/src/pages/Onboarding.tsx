@@ -2,6 +2,7 @@ import { useEffect, useState, FormEvent } from 'react';
 import { apiGet, apiPost, getErrorMessage } from '../api/client';
 import { Link } from 'react-router-dom';
 type Batch = {
+  mode?: string;
   id: string;
   reference: string;
   rows: string[][];
@@ -17,6 +18,7 @@ type Data = {
   categories: string[];
   routes: Record<string, { owner?: string; days: number }>;
 };
+const journalTemplate = 'reference,date,description,account,debit,credit';
 const template = 'member,date,refundable,operating,reference';
 const fields = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
@@ -37,6 +39,7 @@ export default function Onboarding({
   const [msg, say] = useState('');
   const [revision, bump] = useState(0);
   const [preview, check] = useState(false);
+  const [mode, changeMode] = useState('contribution');
   const [content, paste] = useState(template + '\n');
   useEffect(() => {
     const c = new AbortController();
@@ -68,7 +71,7 @@ export default function Onboarding({
           : r.assigned != null
             ? r.assigned + ' new exceptions assigned.'
             : r.posted != null
-              ? r.posted + ' contributions posted.'
+              ? r.posted + ' records posted.'
               : 'Saved for review.',
       );
       if (!dry) bump((i) => i + 1);
@@ -181,18 +184,29 @@ export default function Onboarding({
             </Link>
           </section>
           <section className="desk-panel">
-            <h2>Contribution history</h2>
+            <h2>Historical financial records</h2>
             <p>
               Import up to 100 payments for existing members in an open period. Approved entries post to
               cash, member liabilities and operating income. Exclude payments already included in opening
               cash or a bank import.
             </p>
+            <p>Journal imports support up to 100 lines on 1010, 2090, 4010, 4020 and 5010. Repeat the reference, date and description for each line. Use zero on the unused side and enter total debits as the source total. Journal imports do not create receipts or member and rental records.</p>
             {role === 'OFFICER' && (
               <form
                 onChange={() => check(false)}
                 onSubmit={(e) => send('history', { ...fields(e), content, preview: !preview }, !preview)}
               >
                 <div className="book-fields">
+                  <label>
+                    Record type
+                    <select name="mode" value={mode} onChange={e => {
+                      changeMode(e.target.value);
+                      paste((e.target.value === 'journal' ? journalTemplate : template) + '\n');
+                    }}>
+                      <option value="contribution">Member contributions</option>
+                      <option value="journal">Balanced journals</option>
+                    </select>
+                  </label>
                   <label>
                     Batch reference
                     <input required name="reference" />
@@ -233,7 +247,7 @@ export default function Onboarding({
                   </label>
                 </div>
                 <textarea
-                  aria-label="Contribution data"
+                  aria-label={mode === 'journal' ? 'Journal data' : 'Contribution data'}
                   required
                   rows={6}
                   className="w-full border p-3 rounded-lg bg-transparent"
@@ -243,8 +257,8 @@ export default function Onboarding({
                 <div className="book-tools">
                   <button disabled={busy}>{preview ? 'Submit for review' : 'Validate batch'}</button>
                   <a
-                    download="contributions.csv"
-                    href={'data:text/csv,' + encodeURIComponent(template + '\n')}
+                    download={mode + '.csv'}
+                    href={'data:text/csv,' + encodeURIComponent((mode === 'journal' ? journalTemplate : template) + '\n')}
                   >
                     CSV template
                   </a>
@@ -262,7 +276,7 @@ export default function Onboarding({
                   <table>
                     <thead>
                       <tr>
-                        {template.split(',').map((x) => (
+                        {(b.mode === 'journal' ? journalTemplate : template).split(',').map((x) => (
                           <th key={x}>{x}</th>
                         ))}
                       </tr>
@@ -273,7 +287,7 @@ export default function Onboarding({
                           {r.map((x, k) => (
                             <td key={k}>{x}</td>
                           ))}
-                          {b.decision?.entries[i] && (
+                          {b.mode !== 'journal' && b.decision?.entries[i] && (
                             <td>
                               <Link to={'/executive?tab=Trace&entry=' + b.decision.entries[i]}>
                                 Trace ↗
@@ -285,6 +299,11 @@ export default function Onboarding({
                     </tbody>
                   </table>
                 </div>
+                {b.mode === 'journal' && b.decision?.entries.map((id,i) => (
+                  <Link className="book-link" key={id} to={'/executive?tab=Trace&entry=' + id}>
+                    Trace {Array.from(new Set(b.rows.map(r => r[0].toUpperCase())))[i]} ↗
+                  </Link>
+                ))}
                 {b.decision ? (
                   <p>{b.decision.reason}</p>
                 ) : (
