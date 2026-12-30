@@ -2,7 +2,6 @@
 
 import re
 from datetime import date
-from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import select

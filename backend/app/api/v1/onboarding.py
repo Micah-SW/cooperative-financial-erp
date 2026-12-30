@@ -12,9 +12,18 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.enterprise import Decision, checker, ensure, maker, reader, session
+from app.api.v1.enterprise import (
+    Decision,
+    Proposal,
+    checker,
+    ensure,
+    maker,
+    reader,
+    review_in_transaction,
+    session,
+)
+from app.api.v1.enterprise import validate as validate_trade
 from app.api.v1.reviews import owners
-from app.services.permissions import CAPABILITIES, enforce, restrictions
 from app.core.dependencies import require_role
 from app.core.enums import UserRole
 from app.models import (
@@ -32,6 +41,8 @@ from app.services.contribution_service import contribution_service
 from app.services.controls import check_open, latest, lock, record, rules, today
 from app.services.cutover import historical_journals
 from app.services.ledger_service import ledger_service
+from app.services.permissions import CAPABILITIES, enforce, restrictions
+from app.services.trade import register
 from app.services.workflows import route_open, routes
 
 router = APIRouter()
@@ -99,12 +110,12 @@ async def state(db: AsyncSession = session, user: User = reader):
         ):
             for cap in CAPABILITIES[person.role]:
                 permissions.append(
-                    dict(
-                        target=str(person.id),
-                        username=person.username,
-                        capability=cap,
-                        restriction=disabled.get((str(person.id), cap)),
-                    )
+                    {
+                        "target": str(person.id),
+                        "username": person.username,
+                        "capability": cap,
+                        "restriction": disabled.get((str(person.id), cap)),
+                    }
                 )
     return {
         "permissions": permissions,
@@ -151,9 +162,9 @@ async def configure(p: Rule, db: AsyncSession = session, user: User = admin):
 
 
 class Import(BaseModel):
-    mode: Literal["contribution", "journal"] = "contribution"
+    mode: Literal["contribution", "journal", "Bill", "Invoice"] = "contribution"
     reference: str = Field(pattern=r"^[a-zA-Z0-9._-]{3,50}$")
-    bank: UUID
+    bank: UUID | None = None
     control_total: Decimal = Field(gt=0, decimal_places=2, max_digits=15)
     content: str = Field(min_length=10, max_length=50000)
     preview: bool = True
@@ -164,6 +175,18 @@ def parse(p):
         rows = list(csv.reader(io.StringIO(p.content.lstrip("\ufeff")), strict=True))
     except csv.Error as exc:
         raise HTTPException(422, "Invalid CSV") from exc
+    if p.mode in ("Bill", "Invoice"):
+        ensure(p.bank is None, "Unpaid items cannot move cash")
+        ensure(
+            rows and rows[0] == ["reference", "date", "due", "description", "amount", "budget"],
+            "Use the unpaid trade template",
+        )
+        ensure(
+            1 < len(rows) <= 101 and all(len(r) == 6 for r in rows[1:]),
+            "Supply 1 to 100 unpaid items",
+        )
+        return [[s.strip() for s in r] for r in rows[1:]]
+    ensure(p.bank, "Select a bank")
     if p.mode == "journal":
         ensure(
             rows and rows[0] == ["reference", "date", "description", "account", "debit", "credit"],
@@ -229,19 +252,59 @@ async def validate(db, rows, bank, total):
     return results
 
 
+async def unpaid_items(db, mode, rows, total):
+    book = await register(db)
+    used = {
+        x["reference"].upper() for x in book.values() if not x["review"] or x["review"]["approve"]
+    }
+    budgets = {
+        x["reference"].upper(): x["id"]
+        for x in book.values()
+        if x["kind"] == "Budget" and (x["review"] or {}).get("approve")
+    }
+    items = []
+    for n, (ref, day, due, description, amount, budget) in enumerate(rows, 2):
+        ensure(ref.upper() not in used, f"Duplicate trade reference on row {n}")
+        used.add(ref.upper())
+        ensure(
+            not budget or (mode == "Bill" and budget.upper() in budgets),
+            f"Unknown budget on row {n}",
+        )
+        try:
+            item = Proposal(
+                kind=mode,
+                reference=ref,
+                effective=date.fromisoformat(day),
+                due=date.fromisoformat(due),
+                description=description,
+                amount=amount,
+                parent=budgets.get(budget.upper()),
+            )
+        except ValueError as exc:
+            raise HTTPException(422, f"Invalid trade item on row {n}") from exc
+        await validate_trade(db, item, book)
+        items.append(item)
+    ensure(sum(x.amount for x in items) == total, "Trade total does not match source")
+    return items
+
+
 @router.post("/history")
 async def stage(p: Import, db: AsyncSession = session, user: User = maker):
     await lock(db, exclusive=True)
     await enforce(db, user.id, "history.submit")
     rows = parse(p)
-    if p.mode == "journal":
+    if p.mode in ("Bill", "Invoice"):
+        await enforce(db, user.id, "trade.submit")
+        await unpaid_items(db, p.mode, rows, p.control_total)
+        items = []
+    elif p.mode == "journal":
         await historical_journals(db, rows, p.bank, p.control_total)
         items = []
     else:
         items = await validate(db, rows, p.bank, p.control_total)
     payload = {
         "mode": p.mode,
-        "bank": str(p.bank),
+        "bank": str(p.bank) if p.bank else None,
         "reference": p.reference,
         "rows": rows,
         "total": str(p.control_total),
@@ -279,7 +342,14 @@ async def sign(i: UUID, d: Decision, db: AsyncSession = session, user: User = ch
         ensure(
             officer.is_active and officer.role == "OFFICER", "Originating officer no longer active"
         )
-        if x.get("mode") == "journal":
+        if x.get("mode") in ("Bill", "Invoice"):
+            await enforce(db, user.id, "trade.review")
+            trades = await unpaid_items(db, x["mode"], x["rows"], Decimal(x["total"]))
+            for item in trades:
+                proposed = await record(db, "trade", batch.author, item.model_dump(mode="json"))
+                receipt = await review_in_transaction(db, proposed.id, d, user)
+                entries.append(receipt["entry"])
+        elif x.get("mode") == "journal":
             journals = await historical_journals(
                 db, x["rows"], UUID(x["bank"]), Decimal(x["total"])
             )
@@ -316,6 +386,7 @@ async def diagnostics(
     db: AsyncSession = session, user: User = Depends(require_role(UserRole.ADMIN, UserRole.AUDITOR))
 ):
     import os
+
     from app.models import AuditLog, JournalEntry
     from app.services.workflows import assurance
 

@@ -6,13 +6,23 @@ type Batch = {
   id: string;
   reference: string;
   rows: string[][];
-  bank: string;
+  bank?: string;
   total: string;
   decision?: { approve: boolean; reason: string; entries: string[] };
 };
 type Data = {
-  permissions: { target: string; username: string; capability: string;
-    restriction?: {id: string; action: string; reason: string; restriction_reason?: string; changed: string} }[];
+  permissions: {
+    target: string;
+    username: string;
+    capability: string;
+    restriction?: {
+      id: string;
+      action: string;
+      reason: string;
+      restriction_reason?: string;
+      changed: string;
+    };
+  }[];
   requests: { id: string; username: string; request: Record<string, string> }[];
   review_access: boolean;
   batches: Batch[];
@@ -22,6 +32,12 @@ type Data = {
 };
 const journalTemplate = 'reference,date,description,account,debit,credit';
 const template = 'member,date,refundable,operating,reference';
+const header = (mode?: string) =>
+  mode === 'journal'
+    ? journalTemplate
+    : mode === 'Bill' || mode === 'Invoice'
+      ? 'reference,date,due,description,amount,budget'
+      : template;
 const fields = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
   const f: Record<string, string> = {};
@@ -57,11 +73,12 @@ export default function Onboarding({
     error('');
     say('');
     try {
-      const r = await apiPost<{ assigned?: number; count?: number; total?: string; posted?: number }>(
-        '/onboarding/' + path,
-        body,
-        { timeout: 120000 },
-      );
+      const r = await apiPost<{
+        assigned?: number;
+        count?: number;
+        total?: string;
+        posted?: number;
+      }>('/onboarding/' + path, body, { timeout: 120000 });
       check(dry);
       say(
         dry
@@ -74,7 +91,9 @@ export default function Onboarding({
             ? r.assigned + ' new exceptions assigned.'
             : r.posted != null
               ? r.posted + ' records posted.'
-              : path === 'permission' ? 'Access control updated.' : 'Saved for review.',
+              : path === 'permission'
+                ? 'Access control updated.'
+                : 'Saved for review.',
       );
       if (!dry) bump((i) => i + 1);
     } catch (e) {
@@ -130,36 +149,82 @@ export default function Onboarding({
               </article>
             ))}
           </section>
-          {data.permissions?.length > 0 && <section className="desk-panel">
-            <h2>Individual permissions</h2>
-            <p>Restrictions take effect immediately. Restoring access requires a request by an administrator and approval by another administrator or treasurer. Existing role limits still apply.</p>
-            {Array.from(new Set(data.permissions.map(x => x.username))).map(name => (
-              <details key={name} className="book-item">
-                <summary>{name} · {data.permissions.filter(p => p.username === name && p.restriction).length} restricted</summary>
-                {data.permissions.filter(p => p.username === name).map(p => {
-                  const r = p.restriction;
-                  const pending = r?.action === 'request';
-                  const action = pending ? 'restore' : r ? 'request' : 'restrict';
-                  return <article key={p.capability + r?.id}>
-                    <strong>{p.capability} · {pending ? 'Restoration pending' : r ? 'Restricted' : 'Available'}</strong>
-                    {r && <p>{r.changed} · {r.restriction_reason} {r.reason}</p>}
-                    {(role === 'ADMIN' || (role === 'TREASURER' && pending)) &&
-                      <form className="book-tools" onSubmit={e => {
-                        const f = fields(e);
-                        void send('permission', {...f, target:p.target, capability:p.capability, action:f.action || action, previous:r?.id});
-                      }}>
-                        <input required minLength={5} maxLength={240} name="reason" aria-label={'Reason for '+p.capability} placeholder="Reason or ticket"/>
-                        {pending && role === 'ADMIN' && <select aria-label="Decision" name="action">
-                          <option value="restore">Approve restoration</option>
-                          <option value="restrict">Keep restricted</option>
-                        </select>}
-                        <button disabled={busy}>{pending ? 'Confirm decision' : r ? 'Request restoration' : 'Restrict'}</button>
-                      </form>}
-                  </article>;
-                })}
-              </details>
-            ))}
-          </section>}
+          {data.permissions?.length > 0 && (
+            <section className="desk-panel">
+              <h2>Individual permissions</h2>
+              <p>
+                Restrictions take effect immediately. Restoring access requires a request by an
+                administrator and approval by another administrator or treasurer. Existing role
+                limits still apply.
+              </p>
+              {Array.from(new Set(data.permissions.map((x) => x.username))).map((name) => (
+                <details key={name} className="book-item">
+                  <summary>
+                    {name} ·{' '}
+                    {data.permissions.filter((p) => p.username === name && p.restriction).length}{' '}
+                    restricted
+                  </summary>
+                  {data.permissions
+                    .filter((p) => p.username === name)
+                    .map((p) => {
+                      const r = p.restriction;
+                      const pending = r?.action === 'request';
+                      const action = pending ? 'restore' : r ? 'request' : 'restrict';
+                      return (
+                        <article key={p.capability + r?.id}>
+                          <strong>
+                            {p.capability} ·{' '}
+                            {pending ? 'Restoration pending' : r ? 'Restricted' : 'Available'}
+                          </strong>
+                          {r && (
+                            <p>
+                              {r.changed} · {r.restriction_reason} {r.reason}
+                            </p>
+                          )}
+                          {(role === 'ADMIN' || (role === 'TREASURER' && pending)) && (
+                            <form
+                              className="book-tools"
+                              onSubmit={(e) => {
+                                const f = fields(e);
+                                void send('permission', {
+                                  ...f,
+                                  target: p.target,
+                                  capability: p.capability,
+                                  action: f.action || action,
+                                  previous: r?.id,
+                                });
+                              }}
+                            >
+                              <input
+                                required
+                                minLength={5}
+                                maxLength={240}
+                                name="reason"
+                                aria-label={'Reason for ' + p.capability}
+                                placeholder="Reason or ticket"
+                              />
+                              {pending && role === 'ADMIN' && (
+                                <select aria-label="Decision" name="action">
+                                  <option value="restore">Approve restoration</option>
+                                  <option value="restrict">Keep restricted</option>
+                                </select>
+                              )}
+                              <button disabled={busy}>
+                                {pending
+                                  ? 'Confirm decision'
+                                  : r
+                                    ? 'Request restoration'
+                                    : 'Restrict'}
+                              </button>
+                            </form>
+                          )}
+                        </article>
+                      );
+                    })}
+                </details>
+              ))}
+            </section>
+          )}
           <section className="desk-panel">
             <h2>Automatic exception ownership</h2>
             <p>
@@ -218,42 +283,63 @@ export default function Onboarding({
           <section className="desk-panel">
             <h2>Historical financial records</h2>
             <p>
-              Import up to 100 payments for existing members in an open period. Approved entries post to
-              cash, member liabilities and operating income. Exclude payments already included in opening
-              cash or a bank import.
+              Import up to 100 payments for existing members in an open period. Approved entries
+              post to cash, member liabilities and operating income. Exclude payments already
+              included in opening cash or a bank import.
             </p>
-            <p>Journal imports support up to 100 lines on 1010, 2090, 4010, 4020 and 5010. Repeat the reference, date and description for each line. Use zero on the unused side and enter total debits as the source total. Journal imports do not create receipts or member and rental records.</p>
+            <p>
+              Journal imports support up to 100 lines on 1010, 2090, 4010, 4020 and 5010. Repeat the
+              reference, date and description for each line. Use zero on the unused side and enter
+              total debits as the source total. Journal imports do not create receipts or member and
+              rental records.
+            </p>
             {role === 'OFFICER' && (
               <form
                 onChange={() => check(false)}
-                onSubmit={(e) => send('history', { ...fields(e), content, preview: !preview }, !preview)}
+                onSubmit={(e) =>
+                  send('history', { ...fields(e), content, preview: !preview }, !preview)
+                }
               >
                 <div className="book-fields">
                   <label>
                     Record type
-                    <select name="mode" value={mode} onChange={e => {
-                      changeMode(e.target.value);
-                      paste((e.target.value === 'journal' ? journalTemplate : template) + '\n');
-                    }}>
+                    <select
+                      name="mode"
+                      value={mode}
+                      onChange={(e) => {
+                        changeMode(e.target.value);
+                        paste(header(e.target.value) + '\n');
+                      }}
+                    >
                       <option value="contribution">Member contributions</option>
                       <option value="journal">Balanced journals</option>
+                      <option value="Bill">Unpaid supplier bills</option>
+                      <option value="Invoice">Unpaid customer invoices</option>
                     </select>
                   </label>
                   <label>
                     Batch reference
                     <input required name="reference" />
                   </label>
-                  <label>
-                    Bank
-                    <select required name="bank">
-                      <option value="">Select account</option>
-                      {banks.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  {mode === 'Bill' || mode === 'Invoice' ? (
+                    <p>
+                      Import original unpaid items only. Include the approved budget reference for
+                      budgeted bills. Leave the final column empty for invoices. Approval posts
+                      costs or income and an outstanding balance.
+                    </p>
+                  ) : (
+                    <label>
+                      Bank
+                      <select required name="bank">
+                        <option value="">Select account</option>
+                        {banks.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label>
                     Source total · ETB
                     <input required type="number" min=".01" step=".01" name="control_total" />
@@ -287,10 +373,12 @@ export default function Onboarding({
                   onChange={(e) => paste(e.target.value)}
                 />
                 <div className="book-tools">
-                  <button disabled={busy}>{preview ? 'Submit for review' : 'Validate batch'}</button>
+                  <button disabled={busy}>
+                    {preview ? 'Submit for review' : 'Validate batch'}
+                  </button>
                   <a
                     download={mode + '.csv'}
-                    href={'data:text/csv,' + encodeURIComponent((mode === 'journal' ? journalTemplate : template) + '\n')}
+                    href={'data:text/csv,' + encodeURIComponent(header(mode) + '\n')}
                   >
                     CSV template
                   </a>
@@ -300,7 +388,8 @@ export default function Onboarding({
             {data.batches.map((b) => (
               <details key={b.id}>
                 <summary>
-                  {b.reference} · {b.rows.length} records · ETB {b.total} ·{' '}
+                  {b.mode || 'contribution'} · {b.reference} · {b.rows.length} records · ETB{' '}
+                  {b.total} ·{' '}
                   {b.decision ? (b.decision.approve ? 'Posted' : 'Declined') : 'Pending'}
                 </summary>
                 <p>{banks.find((x) => x.id === b.bank)?.label || b.bank}</p>
@@ -308,9 +397,11 @@ export default function Onboarding({
                   <table>
                     <thead>
                       <tr>
-                        {(b.mode === 'journal' ? journalTemplate : template).split(',').map((x) => (
-                          <th key={x}>{x}</th>
-                        ))}
+                        {header(b.mode)
+                          .split(',')
+                          .map((x) => (
+                            <th key={x}>{x}</th>
+                          ))}
                       </tr>
                     </thead>
                     <tbody>
@@ -331,11 +422,12 @@ export default function Onboarding({
                     </tbody>
                   </table>
                 </div>
-                {b.mode === 'journal' && b.decision?.entries.map((id,i) => (
-                  <Link className="book-link" key={id} to={'/executive?tab=Trace&entry=' + id}>
-                    Trace {Array.from(new Set(b.rows.map(r => r[0].toUpperCase())))[i]} ↗
-                  </Link>
-                ))}
+                {b.mode === 'journal' &&
+                  b.decision?.entries.map((id, i) => (
+                    <Link className="book-link" key={id} to={'/executive?tab=Trace&entry=' + id}>
+                      Trace {Array.from(new Set(b.rows.map((r) => r[0].toUpperCase())))[i]} ↗
+                    </Link>
+                  ))}
                 {b.decision ? (
                   <p>{b.decision.reason}</p>
                 ) : (

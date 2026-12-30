@@ -292,6 +292,8 @@ test('treasurer reviews a cash line and releases a mistaken match with evidence'
       day: '2026-12-01', cashier: 'cashier-id', id: 'movement', kind: 'Received',
       reference: 'AB', amount: '15.50', expected: '25.50', variance: '0',
       review: { history, status: linked ? 'Matched' : 'Unmatched',
+        available: linked ? [] : [{line:'L02',journal:'J02',description:'First part',amount:'10.00',number:1},
+          {line:'L03',journal:'J03',description:'Second part',amount:'5.50',number:1}],
         choices: linked ? [] : [{ line: 'L01', journal: 'J01', description: 'Cash deposit', number: 1 }] },
     };
     const json = url.pathname.endsWith('/drawer') ? [row] :
@@ -310,4 +312,53 @@ test('treasurer reviews a cash line and releases a mistaken match with evidence'
   await page.getByText('Review history (2)').click();
   await expect(page.getByText(/Incorrect receipt/)).toBeVisible();
   expect(history[1]).toMatchObject({ action: 'release', line: 'L01', previous: 'R0' });
+  await page.getByText('Split or group cash movements').click();
+  for (const box of await page.getByRole('checkbox').all()) await box.check();
+  await page.getByLabel('Group evidence').fill('Split receipt');
+  await page.getByRole('button',{name:'Match group'}).click();
+  await expect.poll(()=>history.length).toBe(3);
+  expect(history[2]).toMatchObject({line:'L02',additional_lines:['L03'],previous:'R1'});
 });
+
+
+for (const role of ['ADMIN','OFFICER']) {
+  test('enterprise setup actions for ' + role, async ({page}) => {
+    await signIn(page,role);
+    await expect(page.getByText('December deposit').first()).toBeVisible();
+    await page.route('**/api/v1/enterprise', route => route.fulfill({ json: {banks:[{id:'1',label:'Bank'}]} }));
+    await page.route('**/api/v1/enterprise/**', route => route.fulfill({json:{alerts:[],matches:[],history:{},tasks:[],people:[]}}));
+    const sent: Record<string,string>[] = [];
+    await page.route('**/api/v1/onboarding**', route => {
+      if (route.request().method() === 'POST') {
+        sent.push(route.request().postDataJSON());
+        return route.fulfill({json:{count:2,total:'10'}});
+      }
+      return route.fulfill({json:{requests:[],routes:{},batches:[],categories:[],owners:{},
+        permissions:role==='ADMIN'?[{target:'abc',username:'Cash desk',capability:'cash.record'}]:[]}});
+    });
+    await page.route('**/api/v1/onboarding/**', route => {
+      if(route.request().method() === 'POST') sent.push(route.request().postDataJSON());
+      return route.fulfill({json:{items:[],units:[],decisions:[],count:2,total:'10'}});
+    });
+    await page.goto('/enterprise');
+    await page.getByRole('button',{name:'Setup',exact:true}).click();
+    if (role === 'ADMIN') {
+      await page.getByText(/Cash desk ·/).click();
+      await page.getByLabel('Reason for cash.record').fill('Ticket 001');
+      await page.getByRole('button',{name:'Restrict',exact:true}).click();
+      await expect(page.getByText('Access control updated.')).toBeVisible();
+      expect(sent[0]).toMatchObject({action:'restrict',target:'abc',capability:'cash.record'});
+    } else {
+      await page.getByLabel('Record type').selectOption('journal');
+      await page.getByLabel('Batch reference').fill('GL01');
+      await page.getByRole('combobox',{name:'Bank',exact:true}).selectOption('1');
+      await page.getByLabel('Source total',{exact:false}).fill('10');
+      await page.getByLabel('Journal data').fill('reference,date,description,account,debit,credit\nAA,2025-01-01,Rent,1010,10,0\nAA,2025-01-01,Rent,4020,0,10');
+      await page.getByRole('button',{name:'Validate batch'}).click();
+      await page.getByRole('button',{name:'Submit for review'}).click();
+      await expect(page.getByText('Saved for review.')).toBeVisible();
+      expect(sent.map(x=>x.preview)).toEqual([true,false]);
+      expect(sent[1].mode).toBe('journal');
+    }
+  });
+}

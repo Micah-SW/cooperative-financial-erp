@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.permissions import enforce
 from app.core.dependencies import get_db, require_role
 from app.core.enums import UserRole
 from app.models import Account, BankAccount, Control, User
@@ -18,6 +17,7 @@ from app.schemas.ledger import JournalEntryCreate, JournalLineInput
 from app.services.controls import check_open, lock, record, today
 from app.services.drawer import reconcile_day
 from app.services.ledger_service import ledger_service
+from app.services.permissions import enforce
 from app.services.trade import accepted, register, schedule, used
 
 router = APIRouter()
@@ -253,6 +253,13 @@ async def propose(p: Proposal, db: AsyncSession = session, user: User = maker):
 async def review(item: UUID, d: Decision, db: AsyncSession = session, user: User = checker):
     await lock(db, exclusive=True)
     await enforce(db, user.id, "trade.review")
+    receipt = await review_in_transaction(db, item, d, user)
+    await db.commit()
+    return receipt
+
+
+async def review_in_transaction(db, item, d, user):
+    """Caller holds the exclusive control lock and commits the entire batch."""
     rows = await register(db)
     x = rows.get(str(item))
     ensure(
@@ -317,7 +324,6 @@ async def review(item: UUID, d: Decision, db: AsyncSession = session, user: User
             )
             receipt["entry"] = str(entry.id)
     await record(db, "trade-review", user.id, receipt, key="trade-review:" + str(item))
-    await db.commit()
     return receipt
 
 
@@ -427,17 +433,17 @@ async def review_cash(
     for mid in ids:
         trail = reviews[mid]["history"]
         previous_id = trail[-1]["id"] if trail else None
-        payload = dict(
-            action=body.action,
-            reason=body.reason,
-            movement=mid,
-            previous=previous_id,
-            journal=journals[0],
-            line=lines[0],
-            journals=journals,
-            lines=lines,
-            movements=ids,
-        )
+        payload = {
+            "action": body.action,
+            "reason": body.reason,
+            "movement": mid,
+            "previous": previous_id,
+            "journal": journals[0],
+            "line": lines[0],
+            "journals": journals,
+            "lines": lines,
+            "movements": ids,
+        }
         event = await record(
             db,
             "drawer_review",

@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import os
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from urllib.parse import urlsplit
 
 from sqlalchemy import select, text
@@ -42,9 +42,10 @@ async def deliver(db):
     url = os.getenv("ERP_ALERT_URL")
     if not url:
         return
-    if db.get_bind().dialect.name == "postgresql":
-        if not await db.scalar(text("SELECT pg_try_advisory_xact_lock(4172,2)")):
-            return
+    if db.get_bind().dialect.name == "postgresql" and not await db.scalar(
+        text("SELECT pg_try_advisory_xact_lock(4172,2)")
+    ):
+        return
     # Delivery markers have a separate namespace from the immutable daily report.
     from sqlalchemy.orm import aliased
 
@@ -70,7 +71,7 @@ async def deliver(db):
         }
         try:
             ok = await asyncio.to_thread(send, url, payload, str(row.id))
-        except Exception:
+        except (OSError, HTTPException, ValueError, OverflowError):
             ok = False
         if not ok:
             logger.warning("Daily controls delivery failed. Retrying on next worker cycle.")

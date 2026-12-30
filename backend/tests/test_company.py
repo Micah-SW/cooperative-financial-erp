@@ -213,9 +213,13 @@ R1,{today()},Legacy rent,1010,40.05,0
 R1,{today()},Legacy rent,4020,0,40.05
 R2,{today()},Legacy bill,5010,20,0
 R2,{today()},Legacy bill,1010,0,20"""
-    body = dict(
-        reference="GL-01", bank=str(bank.id), control_total="60.05", content=csv, mode="journal"
-    )
+    body = {
+        "reference": "GL-01",
+        "bank": str(bank.id),
+        "control_total": "60.05",
+        "content": csv,
+        "mode": "journal",
+    }
 
     async def send(**changes):
         return await client.post(path, headers=officer_headers, json={**body, **changes})
@@ -280,10 +284,11 @@ async def test_restrict_and_restore(
 
 @pytest.mark.asyncio
 async def test_daily_delivery(db_session, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models import Control
     from app.services import alerts
     from app.services.controls import record, today
-    from sqlalchemy import select
-    from app.models import Control
 
     calls = []
 
@@ -316,3 +321,38 @@ async def test_daily_delivery(db_session, monkeypatch):
     }
     for kind in ["alert_sent", "alert_failed"]:
         assert await db_session.scalar(select(Control.id).where(Control.kind == kind))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["Bill", "Invoice"])
+async def test_historical_trade(
+    kind, client, db_session, seeded_accounts, officer_headers, treasurer_headers
+):
+    from app.services.controls import today
+    from app.services.trade import accepted, register
+
+    path = "/api/v1/onboarding/history"
+    csv = f"""reference,date,due,description,amount,budget
+TT-01,{today()},{today()},Unpaid delivery,55.50,
+TT-02,{today()},{today()},Another delivery,10.00,"""
+    batch = {"mode": kind, "reference": "Batch-01", "control_total": "65.50", "content": csv}
+
+    async def stage(**changes):
+        return await client.post(path, headers=officer_headers, json={**batch, **changes})
+
+    assert (await stage(content=csv.replace("TT-02", "TT-01"))).status_code == 409
+    assert (await stage(control_total="66")).status_code == 409
+    assert (await stage()).status_code == 200
+    assert (await stage(preview=False)).status_code == 200
+    assert not await register(db_session)
+    state = (await client.get("/api/v1/onboarding", headers=treasurer_headers)).json()
+    item = state["batches"][0]["id"]
+    r = await client.post(
+        path + "/" + item,
+        headers=treasurer_headers,
+        json={"approve": True, "reason": "Checked the invoices"},
+    )
+    assert r.status_code == 200 and r.json()["posted"] == 2, r.text
+    trade = accepted(await register(db_session))
+    assert len(trade) == 2 and all(x["kind"] == kind and x["review"]["entry"] for x in trade)
+    assert (await stage(reference="Batch-02")).status_code == 409

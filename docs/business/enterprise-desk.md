@@ -69,17 +69,46 @@ Run **Scenarios** with a collection probability and proposed spend. Each unpaid 
 
 1. The cashier records a float, each receipt and payment, then a physical count. The business day uses Addis Ababa time. A count closes that cashier’s drawer even when there is a variance.
 2. The treasurer opens **Enterprise desk → Drawer** and selects the business day. Compare the original receipt or voucher with the posting before selecting a cash line. An equal amount alone cannot establish a match.
-3. Enter the evidence reference and choose **Match cash line**. The review links one movement to one unused, unreversed line on account 1010 with the same day, direction and amount. Bank-tagged lines and the treasurer’s own postings are excluded. Floats and counts remain separate from journal matching.
-4. For an incorrect match, enter the reason and choose **Release match**. Auditors can inspect previous reviews, including timestamps, reviewer IDs and journal references. A reversed posting is flagged for review. Sealed periods are read-only.
+3. Enter the evidence reference and choose **Match cash line**. For a split receipt or grouped posting, open **Split or group cash movements** and select both sides. Each group must use one cashier, one day and one direction. Combined amounts must agree exactly. Only unused, unreversed lines on account 1010 qualify. Bank-tagged lines and the treasurer’s own postings are excluded. Floats and counts remain separate from journal matching.
+4. For an incorrect match, enter the reason and choose **Release match**. Auditors can inspect previous reviews, including timestamps, reviewer IDs and journal references. Releasing any movement releases the full group. A reversal flags the entire group for review. Sealed periods are read-only.
 
-These reviews never post or reverse money. Investigate variances, missing counts and unmatched lines before sealing a month. The seal does not enforce this manual step. Split receipts, grouped deposits and postings on different dates require separate investigation.
+These reviews never post or reverse money. Investigate variances, missing counts and unmatched lines before sealing a month. The seal does not enforce this manual step. Transfers involving different days, cashiers or bank-tagged deposits require separate investigation.
+
+## Historical journal cutover
+
+An officer selects **Setup → Historical financial records → Balanced journals**. Export the CSV template and keep a signed source report. One batch accepts 100 lines and one active bank. All dates must be in open periods through today. Repeat the date and description on every line of the same source reference.
+
+```csv
+reference,date,description,account,debit,credit
+R-001,2025-04-01,Historical shop rent,1010,400.25,0
+R-001,2025-04-01,Historical shop rent,4020,0,400.25
+```
+
+Enter 400.25 as the source debit total for this example. Validate, inspect the rows and submit. A treasurer compares the batch with the signed report before posting. Follow each **Trace** link and reconcile the trial balance. Each journal reference must be unique across historical journal imports. Cross-check bank and opening records manually to avoid overlapping imports. Declined batch references remain reserved.
+
+Use general journals only for ledger activity on bank/cash, suspense, operating income, rental income and operating expense. This route does not create invoices, individual rent receipts, loans, member savings or fixed asset records. Use contribution history when importing actual member payments.
+
+### Unpaid trade items
+
+For invoices and bills still outstanding in full, choose the appropriate import type. Enter one source document per line. The final column holds an approved budget reference for bills where required. Leave it empty for customer invoices.
+
+```csv
+reference,date,due,description,amount,budget
+SUP-001,2025-04-01,2025-05-01,Unpaid cleaning service,250.00,FAC-25
+```
+
+The approval creates a trade record and the original cost or income posting for each document. Cash changes later through settlement. Confirm dates, budget capacity and amounts before approving. Exclude previously posted costs or income, partially settled items and balances already included in opening journals. These batches require both historical import and trade permissions.
+
+## Individual permissions
+
+In **Setup → Individual permissions**, an administrator can restrict officer submissions for trade or history, cashier drawer recording, or treasurer review of trade, history posting, drawer matching or period closing. Restoring a restricted action requires a separate administrator or treasurer after an administrator requests restoration. Nobody can restore their own access. Restrictions apply to these actions only. They never grant a role, restrict equivalent activity in unrelated modules or replace account suspension.
 
 ## Remaining release work
 
 | Phase | What still needs acceptance or implementation |
 | --- | --- |
-| I | Full legacy member, loan and subledger cutover, granular permission administration, correction of depreciated or scheduled items, split and grouped cash reconciliation and deployment-host recovery |
-| II | Reconcile remaining report definitions, validate matching on real bank statements, handle gaps in source history and connect operational alerts to monitored channels |
+| I | Full legacy member, loan and subledger cutover, permission controls beyond the seven covered actions, correction of depreciated or scheduled items, cross-day cash reconciliation and deployment-host recovery |
+| II | Reconcile remaining report definitions, validate matching on real bank statements, handle gaps in source history and validate delivery with the cooperative’s monitoring service |
 | III | Validate scenarios against observed cooperative outcomes, handle scanned documents, expand equipment lifecycle and project change-order controls, support deeper point-in-time replay |
 | IV | Long-lived external identities and authenticated partner accounts, dedicated developer role, full workflow transitions, branch-level access boundaries and commercial multi-organization isolation |
 | V | Validate forecasting and maintenance estimates on representative records, select optimization targets and integrate certified third-party services. The conversational assistant remains deferred. |
