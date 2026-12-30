@@ -9,11 +9,39 @@ import { useLanguage } from '../../context/LanguageContext';
 export const Layout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const panel = document.querySelector('aside');
+    const content = document.getElementById('main-content')?.parentElement;
+    if (!panel || !content) return;
+    const previous = document.activeElement;
+    content.inert = true;
+    panel.querySelector('button')?.focus();
+    const media = window.matchMedia('(min-width: 1024px)');
+    const close = () => setSidebarOpen(false);
+    media.addEventListener('change', close);
+    return () => {
+      media.removeEventListener('change', close);
+      content.inert = false;
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, [sidebarOpen]);
 
   // Global keyboard shortcut: Ctrl+K / Cmd+K to open Global Search Omnibar
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSidebarOpen(false);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
@@ -25,7 +53,7 @@ export const Layout: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex h-screen bg-[#faf9f6] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 overflow-hidden font-sans transition-colors">
+    <div className="workspace flex h-dvh bg-[#f5f7f5] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 overflow-hidden font-sans transition-colors">
       {/* WCAG 2.2 Accessible Skip to Content Link */}
       <a
         href="#main-content"
@@ -35,10 +63,7 @@ export const Layout: React.FC = () => {
       </a>
 
       {/* Collapsible Institutional Sidebar */}
-      <Sidebar
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-      />
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -52,9 +77,16 @@ export const Layout: React.FC = () => {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-[#faf9f6] dark:bg-[#0b0f17] focus:outline-none transition-colors"
+          className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-[#f5f7f5] dark:bg-[#0b0f17] focus:outline-none transition-colors"
         >
           <div className="max-w-7xl mx-auto space-y-6">
+            {offline && (
+              <p role="alert" className="rounded-xl p-4 text-sm bg-amber-100 text-amber-950">
+                {language === 'am'
+                  ? 'ግንኙነት ተቋርጧል። ከመድገምዎ በፊት መዝገቡን ያረጋግጡ።'
+                  : 'Connection lost. Check recent entries after reconnecting before submitting again.'}
+              </p>
+            )}
             <Outlet />
           </div>
         </main>
@@ -64,10 +96,7 @@ export const Layout: React.FC = () => {
       <ToastContainer />
 
       {/* Mounted Omnibar Global Search Modal */}
-      <GlobalSearchModal
-        isOpen={searchOpen}
-        onClose={() => setSearchOpen(false)}
-      />
+      <GlobalSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
   );
 };

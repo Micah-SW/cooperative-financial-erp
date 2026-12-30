@@ -11,3 +11,6 @@ coverage/
 npm-debug.log*
 .vscode/
 .idea/
+
+test-results/
+playwright-report/

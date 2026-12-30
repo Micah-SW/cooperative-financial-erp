@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useEffect, useRef, useId } from 'react';
 import { cn } from '../../utils/cn';
 import { X } from 'lucide-react';
@@ -23,6 +24,10 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = 'lg',
   role = 'dialog',
 }) => {
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
   const modalRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -54,13 +59,13 @@ export const Modal: React.FC<ModalProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        closeRef.current();
         return;
       }
 
       if (e.key === 'Tab' && modalRef.current) {
         const focusables = Array.from(
-          modalRef.current.querySelectorAll<HTMLElement>(focusableSelector)
+          modalRef.current.querySelectorAll<HTMLElement>(focusableSelector),
         ).filter((el) => el.offsetParent !== null); // only visible elements
 
         if (focusables.length === 0) return;
@@ -94,7 +99,7 @@ export const Modal: React.FC<ModalProps> = ({
         previousActiveElement.current.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -107,9 +112,9 @@ export const Modal: React.FC<ModalProps> = ({
     '4xl': 'max-w-4xl',
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 overflow-y-auto"
+      className="fixed inset-0 z-[60] overflow-y-auto"
       role={role}
       aria-modal="true"
       aria-labelledby={titleId}
@@ -129,7 +134,7 @@ export const Modal: React.FC<ModalProps> = ({
           tabIndex={-1}
           className={cn(
             'relative transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 text-left shadow-modal transition-all sm:my-8 w-full border border-slate-200 dark:border-slate-800 focus:outline-none',
-            maxWidthClasses[maxWidth]
+            maxWidthClasses[maxWidth],
           )}
           onClick={(e) => e.stopPropagation()}
         >
@@ -167,6 +172,7 @@ export const Modal: React.FC<ModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

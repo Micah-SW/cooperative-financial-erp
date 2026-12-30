@@ -1,11 +1,10 @@
 import uuid
 from datetime import date
-from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import AuditAction, FundType
+from app.core.enums import AuditAction
 from app.core.exceptions import BusinessValidationError, NotFoundError
 from app.models.fund import Fund, FundTransfer
 from app.schemas.fund import FundTransferCreate
@@ -36,38 +35,18 @@ class FundService:
         if data.source_fund_id == data.destination_fund_id:
             raise BusinessValidationError("Source and destination funds must be distinct.")
 
-        # Ensure source fund exists in DB
-        s_stmt = select(Fund).where(Fund.id == data.source_fund_id)
-        source = (await db.execute(s_stmt)).scalar_one_or_none()
-        if not source:
-            source = Fund(
-                id=data.source_fund_id,
-                name=f"Fund-{str(data.source_fund_id)[:8]}",
-                fund_type=FundType.OPERATING.value,
-                description="Auto-registered source fund",
-                current_balance=data.amount,
-                is_active=True,
-            )
-            db.add(source)
-            await db.flush()
-
-        # Ensure destination fund exists in DB
-        d_stmt = select(Fund).where(Fund.id == data.destination_fund_id)
-        destination = (await db.execute(d_stmt)).scalar_one_or_none()
-        if not destination:
-            destination = Fund(
-                id=data.destination_fund_id,
-                name=f"Fund-{str(data.destination_fund_id)[:8]}",
-                fund_type=FundType.PROJECT.value,
-                description="Auto-registered destination fund",
-                current_balance=Decimal("0.00"),
-                is_active=True,
-            )
-            db.add(destination)
-            await db.flush()
-
-        # Update fund balances
-        source.current_balance = max(Decimal("0.00"), source.current_balance - data.amount)
+        # Lock in stable order so opposite transfers cannot deadlock.
+        statement = select(Fund).where(
+            Fund.id.in_([data.source_fund_id, data.destination_fund_id]), Fund.is_active.is_(True)
+        ).order_by(Fund.id).with_for_update().execution_options(populate_existing=True)
+        records = {row.id: row for row in await db.scalars(statement)}
+        if len(records) != 2:
+            raise BusinessValidationError("Choose two existing active funds.")
+        source = records[data.source_fund_id]
+        destination = records[data.destination_fund_id]
+        if source.current_balance < data.amount:
+            raise BusinessValidationError("Insufficient available source balance.")
+        source.current_balance -= data.amount
         destination.current_balance += data.amount
 
         transfer_record = FundTransfer(

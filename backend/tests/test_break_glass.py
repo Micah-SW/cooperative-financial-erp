@@ -57,7 +57,8 @@ async def test_mfa_workflow_and_recovery_codes(db_session: AsyncSession, admin_u
     # Verify user state
     await db_session.refresh(admin_user)
     assert admin_user.is_mfa_enabled is True
-    assert admin_user.totp_secret == secret
+    assert admin_user.totp_secret.startswith("v1:")
+    assert secret not in admin_user.totp_secret
 
     # 4. Challenge verification
     assert await mfa_service.verify_totp(db_session, user_id=admin_user.id, totp_code=generate_totp_code(secret)) is True
@@ -287,6 +288,7 @@ async def test_mfa_recovery_deactivated_and_locked_user_rejected(
 
     recover_payload = {
         "user_identifier": admin_user.email,
+        "password": "admin_pass123",
         "recovery_code": recovery_code,
     }
     resp_deactivated = await client.post("/api/v1/auth/mfa/recover", json=recover_payload)

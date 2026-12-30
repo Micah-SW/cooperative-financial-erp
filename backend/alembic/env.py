@@ -25,8 +25,9 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Set sqlalchemy.url securely from application settings
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# Respect explicit programmatic targets, especially isolated migration tests.
+if not config.get_main_option("sqlalchemy.url"):
+    config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 # Model metadata for autogenerate support
 target_metadata = CoopBase.metadata

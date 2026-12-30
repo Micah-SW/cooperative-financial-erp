@@ -1,3 +1,4 @@
+import { WorkOrders } from '../components/WorkOrders';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -54,8 +55,8 @@ export const PropertyDetailPage: React.FC = () => {
   const [unitForm, setUnitForm] = useState<RentalUnitCreate>({
     unit_number: '',
     unit_type: 'RETAIL_SHOP',
-    floor_area_sqm: '45.00',
-    monthly_rent: '15000.00',
+    floor_area_sqm: '',
+    monthly_rent: '',
     tenant_name: '',
     tenant_phone: '+251',
     is_occupied: false,
@@ -120,8 +121,8 @@ export const PropertyDetailPage: React.FC = () => {
       setUnitForm({
         unit_number: '',
         unit_type: 'RETAIL_SHOP',
-        floor_area_sqm: '45.00',
-        monthly_rent: '15000.00',
+        floor_area_sqm: '',
+        monthly_rent: '',
         tenant_name: '',
         tenant_phone: '+251',
         is_occupied: false,
@@ -232,7 +233,7 @@ export const PropertyDetailPage: React.FC = () => {
       </div>
 
       {/* Property Asset Overview KPIs */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="metrics grid grid-cols-1 md:grid-cols-3 gap-5">
         <KpiCard
           title="Asset Current Valuation"
           value={formatMoney(property.current_valuation || property.acquisition_cost)}
@@ -336,6 +337,7 @@ export const PropertyDetailPage: React.FC = () => {
         </CardContent>
       </Card>
 
+      <WorkOrders key={property.id} propertyId={property.id} units={units}/>
       {/* Add Unit Modal */}
       <Modal
         isOpen={isUnitModalOpen}

@@ -1,3 +1,4 @@
+import {ReviewInbox} from '../components/ReviewInbox';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ShieldAlert,
@@ -344,12 +345,12 @@ export const ApprovalsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-serif font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
             <FileCheck2 className="w-7 h-7 text-emerald-700 dark:text-emerald-500" />
-            {language === 'am' ? 'የውሳኔ እና የማጽደቂያ ዴስክ' : 'Maker-Checker Approval Desk'}
+            {language === 'am' ? 'የውሳኔ እና የማጽደቂያ ዴስክ' : 'Approvals'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {language === 'am'
               ? 'የፋይናንስ ወጪዎችን፣ የአባላት ስምምነቶችን እና የፈንድ ዝውውሮችን በባለ ሁለት ደረጃ ማጽደቂያ ሥርዓት መቆጣጠሪያ'
-              : 'Institutional multi-level dual authorization desk enforcing strict maker-checker segregation of duties.'}
+              : 'Assign follow-ups, track month-end reviews and decide pending requests.'}
           </p>
         </div>
 
@@ -366,8 +367,9 @@ export const ApprovalsPage: React.FC = () => {
         </div>
       </div>
 
+      <ReviewInbox key={String(loading)}/>
       {/* KPI Overview Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title={language === 'am' ? 'ደረጃ 1 በመጠባበቅ ላይ' : 'Pending Level 1'}
           value={kpis.l1Count}

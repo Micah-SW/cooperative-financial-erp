@@ -1,3 +1,6 @@
+import { ProjectDelivery } from '../components/ProjectDelivery';
+import { projectPhasesApi } from '../api/projectPhases';
+import { useLanguage } from '../context/LanguageContext';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { projectsApi, fundsApi } from '../api';
@@ -18,35 +21,29 @@ import {
   Alert,
   DualDatePicker,
 } from '../components/ui';
-import {
-  HardHat,
-  Plus,
-  Edit,
-  TrendingUp,
-  ShieldCheck,
-  Calendar,
-} from 'lucide-react';
+import { HardHat, Plus, Edit, TrendingUp, ShieldCheck, Calendar } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
 
 export const ProjectsPage: React.FC = () => {
+  const { language } = useLanguage();
   const { user } = useAuth();
-  const canManage =
-    user?.role === 'ADMIN' || user?.role === 'OFFICER' || user?.role === 'TREASURER';
+  const canManage = user?.role === 'ADMIN' || user?.role === 'OFFICER' || user?.role === 'TREASURER';
 
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
   const [funds, setFunds] = useState<FundResponse[]>([]);
 
+  const [held, setHeld] = useState<number>();
   const kpis = useMemo(() => {
     const totalBudget = projects.reduce((acc, curr) => acc + (parseFloat(curr.budget) || 0), 0);
     const totalSpent = projects.reduce((acc, curr) => acc + (parseFloat(curr.spent) || 0), 0);
-    const activeCount = projects.filter((p) => p.status === 'UNDER_CONSTRUCTION' || p.status === 'PLANNING').length;
-    const retentionEst = (totalSpent * 0.05).toFixed(2);
+    const activeCount = projects.filter(
+      (p) => p.status === 'UNDER_CONSTRUCTION' || p.status === 'PLANNING',
+    ).length;
 
     return {
       totalBudget: totalBudget.toFixed(2),
       totalSpent: totalSpent.toFixed(2),
       activeCount,
-      retentionEst,
     };
   }, [projects]);
   const [isLoading, setIsLoading] = useState(true);
@@ -59,7 +56,7 @@ export const ProjectsPage: React.FC = () => {
   const [createData, setCreateData] = useState<ProjectCreate>({
     name: '',
     description: '',
-    budget: '15000000.00',
+    budget: '',
     status: 'UNDER_CONSTRUCTION',
     fund_id: '',
     start_date: new Date().toISOString().split('T')[0],
@@ -86,27 +83,23 @@ export const ProjectsPage: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [projRes, fundsRes] = await Promise.all([
-        projectsApi.listProjects({ per_page: 50 }),
+      const [projRes, fundsRes, retentions] = await Promise.all([
+        projectsApi.listProjects({ per_page: 100 }),
         fundsApi.listFunds(),
+        canManage || user?.role === 'AUDITOR' ? projectPhasesApi.getRetentions(undefined, 'HELD') : null,
       ]);
-      setProjects(projRes.items);
-      setFunds(fundsRes);
-      if (fundsRes.length > 0 && !createData.fund_id) {
-        const mallFund = fundsRes.find(
-          (f) => f.fund_type === 'PROJECT' || f.name.toLowerCase().includes('mall')
-        );
-        setCreateData((prev) => ({
-          ...prev,
-          fund_id: mallFund ? mallFund.id : fundsRes[0].id,
-        }));
-      }
+      const all = [...projRes.items];
+      for (let page = 2; page <= projRes.pages; page++)
+        all.push(...(await projectsApi.listProjects({ page, per_page: 100 })).items);
+      setProjects(all);
+      setFunds(fundsRes.filter((f) => f.is_active && f.fund_type === 'PROJECT'));
+      setHeld(retentions?.reduce((sum, r) => sum + Number(r.retention_amount), 0));
     } catch (err: unknown) {
       setError(getErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
-  }, [createData.fund_id]);
+  }, [canManage, user?.role]);
 
   useEffect(() => {
     loadProjects();
@@ -117,7 +110,10 @@ export const ProjectsPage: React.FC = () => {
     setCreateSubmitting(true);
     setCreateError(null);
     try {
-      await projectsApi.createProject(createData);
+      await projectsApi.createProject({
+        ...createData,
+        target_completion_date: createData.target_completion_date || undefined,
+      });
       setIsCreateModalOpen(false);
       loadProjects();
     } catch (err: unknown) {
@@ -169,19 +165,17 @@ export const ProjectsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
             <HardHat className="h-6 w-6 text-emerald-600" />
-            Capital Development Projects
+            {language === 'am' ? 'የካፒታል ፕሮጀክቶች' : 'Capital projects'}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Tracking commercial mall construction, capital budgets vs actual expenditures, and milestone phases
+            {language === 'am'
+              ? 'የፕሮጀክት ወጪን ከበጀት ጋር ያነጻጽሩ።'
+              : 'Compare spending with each project budget and track milestones.'}
           </p>
         </div>
 
         {canManage && (
-          <Button
-            variant="primary"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="gap-2"
-          >
+          <Button variant="primary" onClick={() => setIsCreateModalOpen(true)} className="gap-2">
             <Plus className="h-4 w-4" />
             New Capital Project
           </Button>
@@ -191,7 +185,7 @@ export const ProjectsPage: React.FC = () => {
       {error && <Alert variant="error">{error}</Alert>}
 
       {/* Institutional KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title="Total Capital Budget"
           value={`ETB ${parseFloat(kpis.totalBudget).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
@@ -207,11 +201,15 @@ export const ProjectsPage: React.FC = () => {
           subtitle="Certified milestone disbursements"
         />
         <KpiCard
-          title="Contractor Retention (GL 2030)"
-          value={`ETB ${parseFloat(kpis.retentionEst).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+          title="Retention held (2040)"
+          value={
+            held === undefined
+              ? '—'
+              : `ETB ${held.toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+          }
           icon={ShieldCheck}
           variant="default"
-          subtitle="5% defect liability escrow pool"
+          subtitle="Outstanding contractor liabilities"
         />
         <KpiCard
           title="Active Projects Count"
@@ -221,7 +219,6 @@ export const ProjectsPage: React.FC = () => {
           subtitle="Under construction or planning"
         />
       </div>
-
 
       {/* Projects Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -240,11 +237,16 @@ export const ProjectsPage: React.FC = () => {
             else if (pct > 75) barColor = 'bg-amber-500';
 
             return (
-              <Card key={proj.id} className="border-slate-200 hover:border-emerald-500 transition-colors">
+              <Card
+                key={proj.id}
+                className="border-slate-200 hover:border-emerald-500 transition-colors"
+              >
                 <CardHeader>
                   <div>
                     <CardTitle className="text-lg">{proj.name}</CardTitle>
-                    <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">{proj.description || 'Capital Project'}</p>
+                    <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">
+                      {proj.description || 'Capital Project'}
+                    </p>
                   </div>
                   <Badge status={proj.status} />
                 </CardHeader>
@@ -263,12 +265,20 @@ export const ProjectsPage: React.FC = () => {
                     </div>
                     <div className="flex items-center justify-between text-xs mt-2 font-mono">
                       <div>
-                        <span className="text-gray-400 block text-[10px] uppercase font-sans">Spent to Date</span>
-                        <span className="font-bold text-emerald-800"><MoneyDisplay amount={proj.spent} /></span>
+                        <span className="text-gray-400 block text-[10px] uppercase font-sans">
+                          Spent to Date
+                        </span>
+                        <span className="font-bold text-emerald-800">
+                          <MoneyDisplay amount={proj.spent} />
+                        </span>
                       </div>
                       <div className="text-right">
-                        <span className="text-gray-400 block text-[10px] uppercase font-sans">Approved Budget</span>
-                        <span className="font-bold text-gray-900"><MoneyDisplay amount={proj.budget} /></span>
+                        <span className="text-gray-400 block text-[10px] uppercase font-sans">
+                          Approved Budget
+                        </span>
+                        <span className="font-bold text-gray-900">
+                          <MoneyDisplay amount={proj.budget} />
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -294,12 +304,8 @@ export const ProjectsPage: React.FC = () => {
                   </div>
 
                   {/* Footer Action */}
-                  <div className="pt-2 flex items-center justify-between text-xs">
-                    <span className="text-emerald-700 font-medium flex items-center gap-1">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      Asset Account 1050 / Project Fund
-                    </span>
-
+                  <div className="toolbar pt-2 text-xs">
+                    <ProjectDelivery id={proj.id} name={proj.name} reload={loadProjects} />
                     {canManage && (
                       <Button
                         size="sm"
@@ -326,7 +332,11 @@ export const ProjectsPage: React.FC = () => {
         title="Initialize New Capital Development Project"
         maxWidth="lg"
       >
-        {createError && <Alert variant="error" className="mb-4">{createError}</Alert>}
+        {createError && (
+          <Alert variant="error" className="mb-4">
+            {createError}
+          </Alert>
+        )}
 
         <form onSubmit={handleCreateSubmit} className="space-y-4">
           <FormField label="Project Name" required>
@@ -366,6 +376,7 @@ export const ProjectsPage: React.FC = () => {
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-emerald-500"
                 required
               >
+                <option value="">Select project fund</option>
                 {funds.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name} ({f.fund_type})
@@ -392,11 +403,7 @@ export const ProjectsPage: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsCreateModalOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={createSubmitting}>
@@ -413,7 +420,11 @@ export const ProjectsPage: React.FC = () => {
         title="Update Capital Project Status & Milestones"
         maxWidth="md"
       >
-        {editError && <Alert variant="error" className="mb-4">{editError}</Alert>}
+        {editError && (
+          <Alert variant="error" className="mb-4">
+            {editError}
+          </Alert>
+        )}
 
         <form onSubmit={handleEditSubmit} className="space-y-4">
           <FormField label="Lifecycle Phase Status" required>
@@ -456,11 +467,7 @@ export const ProjectsPage: React.FC = () => {
           </FormField>
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsEditModalOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setIsEditModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={editSubmitting}>

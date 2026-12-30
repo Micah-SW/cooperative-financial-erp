@@ -148,16 +148,6 @@ class MakerCheckerService:
             if cand.max_amount is None or amount <= cand.max_amount:
                 return cand
 
-        # Fallback: find any policy for this category
-        fallback_stmt = (
-            select(ApprovalPolicy)
-            .where(ApprovalPolicy.transaction_category == category, ApprovalPolicy.is_active.is_(True))
-            .order_by(ApprovalPolicy.min_amount.asc())
-        )
-        fallback = (await db.execute(fallback_stmt)).scalars().first()
-        if fallback:
-            return fallback
-
         raise NotFoundException(f"No active approval policy found for category '{category}' and amount {amount}.")
 
     async def create_request(
@@ -195,7 +185,7 @@ class MakerCheckerService:
         )
         return request
 
-    async def get_request(self, db: AsyncSession, request_id: uuid.UUID) -> ApprovalRequest:
+    async def get_request(self, db: AsyncSession, request_id: uuid.UUID, *, lock: bool = False) -> ApprovalRequest:
         """Fetch approval request with loaded policy."""
         stmt = (
             select(ApprovalRequest)
@@ -207,6 +197,8 @@ class MakerCheckerService:
             )
             .where(ApprovalRequest.id == request_id)
         )
+        if lock:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         req = (await db.execute(stmt)).scalar_one_or_none()
         if not req:
             raise NotFoundException("Approval request not found.")
@@ -222,7 +214,7 @@ class MakerCheckerService:
           - No duplicate approval (approver_2 != approver_1)
           - Role authorization checks
         """
-        req = await self.get_request(db, request_id)
+        req = await self.get_request(db, request_id, lock=True)
 
         # 1. Strict self-approval prevention
         if user.id == req.created_by:
@@ -313,7 +305,7 @@ class MakerCheckerService:
         self, db: AsyncSession, request_id: uuid.UUID, user: User, rejection_reason: str
     ) -> ApprovalRequest:
         """Reject an approval request with mandatory reason."""
-        req = await self.get_request(db, request_id)
+        req = await self.get_request(db, request_id, lock=True)
 
         if req.current_status not in ("PENDING_L1", "PENDING_L2"):
             raise ValidationError(f"Cannot reject request in status '{req.current_status}'.")

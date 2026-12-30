@@ -98,6 +98,10 @@ class DocumentVaultService:
         if entity_type not in valid_types:
             raise ValidationError(f"Invalid document entity_type '{entity_type}'. Must be one of {valid_types}.")
 
+        if len(data) > 10 * 1024 * 1024:
+            raise ValidationError("Documents must be 10 MiB or smaller.")
+        if len(filename) > 255 or len(content_type) > 100 or any(ord(c) < 32 for c in filename):
+            raise ValidationError("Invalid document name or media type.")
         if not data:
             raise ValidationError("Document content cannot be empty.")
 
@@ -113,7 +117,6 @@ class DocumentVaultService:
         # Save to storage: iv + ciphertext
         doc_id = uuid.uuid4()
         file_path = self.storage_base_dir / f"{doc_id}.enc"
-        file_path.write_bytes(iv + ciphertext)
 
         doc = DocumentVault(
             id=doc_id,
@@ -128,8 +131,10 @@ class DocumentVaultService:
             is_confidential=is_confidential,
             uploaded_by=user.id,
         )
+        self._check_access(doc, user)
         db.add(doc)
         await db.flush()
+        file_path.write_bytes(iv + ciphertext)
 
         await log_audit_event(
             db=db,
@@ -166,7 +171,7 @@ class DocumentVaultService:
         """
         doc = await self.get_document_metadata(db, doc_id, user)
 
-        file_path = Path(doc.storage_path)
+        file_path = self.storage_base_dir / f"{doc.id}.enc"
         if not file_path.exists():
             raise NotFoundException("Physical document payload missing on storage.")
 

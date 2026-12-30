@@ -5,9 +5,10 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import BusinessValidationError, NotFoundError
 from app.models.contribution import Contribution
-from app.models.ledger import Account, JournalLine
+from app.models.contribution_schedule import ContributionSchedule
+from app.models.ledger import Account, JournalEntry, JournalLine
 from app.models.member import Member
 from app.schemas.member import MemberSummary
 from app.services.ledger_service import ledger_service
@@ -29,12 +30,19 @@ class ReportService:
         if not member:
             raise NotFoundError(f"Member '{member_id}' not found.")
 
-        # Query contributions
+        if from_date and to_date and from_date > to_date:
+            raise BusinessValidationError("Start date must be on or before end date.")
+
+        # Date filters scope the activity list. Holdings always reflect current ledger balances.
         c_stmt = (
             select(Contribution)
             .where(Contribution.member_id == member_id)
-            .order_by(Contribution.contribution_date.asc())
+            .order_by(Contribution.contribution_date, Contribution.created_at, Contribution.id)
         )
+        if from_date:
+            c_stmt = c_stmt.where(Contribution.contribution_date >= from_date)
+        if to_date:
+            c_stmt = c_stmt.where(Contribution.contribution_date <= to_date)
         contributions = (await db.execute(c_stmt)).scalars().all()
 
         # Query General Ledger lines on Account 2010 (Member Refundable Control)
@@ -51,16 +59,7 @@ class ReportService:
         gl_debits = row[1] if row else Decimal("0.00")
         net_gl_balance = gl_credits - gl_debits
 
-        # In-flight/subledger fallback if GL lines haven't posted yet
-        if net_gl_balance == Decimal("0.00"):
-            subledger_balance = sum(
-                (c.member_amount for c in contributions if c.status in ("VERIFIED", "RECORDED")),
-                Decimal("0.00"),
-            )
-            net_balance = subledger_balance
-        else:
-            net_balance = net_gl_balance
-
+        net_balance = net_gl_balance
         share_val = member.current_share_value or Decimal("0.00")
         total_holding = net_balance + share_val
 
@@ -86,7 +85,7 @@ class ReportService:
             "net_balance": f"{net_balance:.2f}",
             "share_equity": f"{share_val:.2f}",
             "total_holding": f"{total_holding:.2f}",
-            "is_reconciled_to_gl": True,
+            "is_reconciled_to_gl": None,
             "as_of_date": date.today().isoformat(),
         }
 
@@ -94,40 +93,52 @@ class ReportService:
         m_stmt = select(Member).order_by(Member.member_number.asc())
         members = (await db.execute(m_stmt)).scalars().all()
 
+        # Follow the arrears service's oldest-first allocation. This is informational only.
+        today = date.today()
+        schedules = (await db.scalars(
+            select(ContributionSchedule).where(
+                ContributionSchedule.is_active.is_(True), ContributionSchedule.due_date <= today
+            ).order_by(ContributionSchedule.due_date, ContributionSchedule.id)
+        )).all()
+        totals = dict((await db.execute(
+            select(Contribution.member_id, func.sum(Contribution.total_amount))
+            .where(Contribution.status == "VERIFIED", Contribution.contribution_date <= today)
+            .group_by(Contribution.member_id)
+        )).all())
+
         items = []
-        compliant_count = 0
-        arrears_count = 0
-
-        for m in members:
-            c_stmt = (
-                select(func.count(Contribution.id), func.coalesce(func.sum(Contribution.total_amount), Decimal("0.00")))
-                .where(Contribution.member_id == m.id)
-            )
-            row = (await db.execute(c_stmt)).first()
-            cycles_paid = row[0] if row else 0
-            total_paid = row[1] if row else Decimal("0.00")
-
-            is_compliant = cycles_paid >= 1
-            if is_compliant:
-                compliant_count += 1
-            else:
-                arrears_count += 1
+        for member in members:
+            paid = totals.get(member.id, Decimal("0.00"))
+            remaining = paid
+            due = Decimal("0.00")
+            cycles = covered = 0
+            if member.status == "ACTIVE":
+                for cycle in schedules:
+                    if cycle.due_date < member.date_joined:
+                        continue
+                    cycles += 1
+                    due += cycle.total_amount
+                    if remaining >= cycle.total_amount:
+                        covered += 1
+                    remaining = max(Decimal("0.00"), remaining - cycle.total_amount)
 
             items.append({
-                "member_id": str(m.id),
-                "member_number": m.member_number,
-                "full_name": m.full_name,
-                "prompt_payer": is_compliant,
-                "cycles_paid": cycles_paid,
-                "arrears_count": max(0, 3 - cycles_paid),
-                "total_paid": f"{total_paid:.2f}",
+                "member_id": str(member.id),
+                "member_number": member.member_number,
+                "full_name": member.full_name,
+                "prompt_payer": bool(cycles and cycles == covered),
+                "cycles_due": cycles,
+                "cycles_paid": covered,
+                "arrears_count": cycles - covered,
+                "total_arrears": f"{max(Decimal('0.00'), due - paid):.2f}" if cycles else None,
+                "total_paid": f"{paid:.2f}",
             })
 
         return {
             "items": items,
             "total_members": len(members),
-            "compliant_count": compliant_count,
-            "arrears_count": arrears_count,
+            "compliant_count": sum(row["prompt_payer"] for row in items),
+            "arrears_count": sum(row["arrears_count"] > 0 for row in items),
         }
 
     async def trial_balance(self, db: AsyncSession, as_of_date: date | None = None) -> dict:
@@ -140,6 +151,14 @@ class ReportService:
         start_date: date | None = None,
         end_date: date | None = None,
     ) -> dict:
+        if start_date and end_date and start_date > end_date:
+            raise BusinessValidationError("Start date must be on or before end date.")
+        filters = []
+        if start_date:
+            filters.append(JournalEntry.entry_date >= start_date)
+        if end_date:
+            filters.append(JournalEntry.entry_date <= end_date)
+
         # Sum credits to 4010, 4020 (Revenue)
         rev_stmt = (
             select(
@@ -148,6 +167,8 @@ class ReportService:
                 func.coalesce(func.sum(JournalLine.credit_amount - JournalLine.debit_amount), Decimal("0.00")),
             )
             .join(Account, JournalLine.account_id == Account.id)
+            .join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id)
+            .where(*filters)
             .where(Account.account_type == "REVENUE")
             .group_by(Account.code, Account.name)
         )
@@ -166,6 +187,8 @@ class ReportService:
                 func.coalesce(func.sum(JournalLine.debit_amount - JournalLine.credit_amount), Decimal("0.00")),
             )
             .join(Account, JournalLine.account_id == Account.id)
+            .join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id)
+            .where(*filters)
             .where(Account.account_type == "EXPENSE")
             .group_by(Account.code, Account.name)
         )
@@ -179,6 +202,10 @@ class ReportService:
         net_surplus = total_revenue - total_expense
 
         return {
+            "start_date": start_date,
+            "end_date": end_date,
+            "total_expenses": f"{total_expense:.2f}",
+            "net_surplus_deficit": f"{net_surplus:.2f}",
             "revenues": revenues,
             "total_revenue": f"{total_revenue:.2f}",
             "expenses": expenses,

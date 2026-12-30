@@ -19,13 +19,13 @@ export const setApiNotificationHandler = (handler: NotificationCallback | null) 
 // Request Interceptor: Attach JWT Bearer Token
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const token = localStorage.getItem('coop_token') || localStorage.getItem('access_token');
+    const token = sessionStorage.getItem('coop_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => Promise.reject(error),
 );
 
 // Response Interceptor: 401, 403, 409, 422 Handling
@@ -36,29 +36,28 @@ apiClient.interceptors.response.use(
     const data = error.response?.data;
 
     let errorMessage = 'An unexpected error occurred.';
-    let errorCode = '';
 
-    if (data && typeof data.detail === 'object' && !Array.isArray(data.detail)) {
+    if (data?.detail && typeof data.detail === 'object' && !Array.isArray(data.detail)) {
       errorMessage = data.detail.message || errorMessage;
-      errorCode = data.detail.error_code || '';
       if (data.detail.field_errors && Object.keys(data.detail.field_errors).length > 0) {
         const fields = Object.entries(data.detail.field_errors)
-          .map(([k, v]) => `${k}: ${v.join(', ')}`)
+          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
           .join('; ');
         errorMessage = `${errorMessage} (${fields})`;
       }
-    } else if (data && typeof data.detail === 'string') {
+    } else if (data?.detail && typeof data.detail === 'string') {
       errorMessage = data.detail;
     } else if (data && Array.isArray(data.detail)) {
       errorMessage = data.detail.map((d) => (typeof d === 'string' ? d : d.msg)).join(', ');
     }
 
     // 401 Unauthorized: Session expired or invalid token
-    if (status === 401) {
-      localStorage.removeItem('coop_token');
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('coop_user');
-      localStorage.removeItem('user');
+    if (
+      status === 401 &&
+      error.config?.url !== '/auth/change-password' &&
+      error.config?.headers.Authorization === `Bearer ${sessionStorage.getItem('coop_token')}`
+    ) {
+      sessionStorage.removeItem('coop_token');
       if (window.location.pathname !== '/login') {
         window.location.href = '/login';
       }
@@ -67,7 +66,6 @@ apiClient.interceptors.response.use(
     // 403 Forbidden: Maker-Checker violation or insufficient role
     if (status === 403) {
       const isMakerChecker =
-        errorCode === 'FORBIDDEN' ||
         errorMessage.toLowerCase().includes('maker-checker') ||
         errorMessage.toLowerCase().includes('self-approval') ||
         errorMessage.toLowerCase().includes('segregation of duties');
@@ -88,7 +86,7 @@ apiClient.interceptors.response.use(
     }
 
     return Promise.reject(error);
-  }
+  },
 );
 
 // Typed Helper Methods

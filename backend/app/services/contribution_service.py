@@ -22,6 +22,15 @@ from app.services.audit_service import audit_service
 from app.services.ledger_service import ledger_service
 
 
+async def _allocation_funds(db: AsyncSession):
+    query = select(Fund).where(Fund.fund_type.in_(["MEMBER_EQUITY", "OPERATING"]),
+                               Fund.is_active.is_(True)).order_by(Fund.id).with_for_update()
+    rows = list(await db.scalars(query.execution_options(populate_existing=True)))
+    if len({row.fund_type for row in rows}) != len(rows):
+        raise BusinessValidationError("Resolve duplicate active contribution funds before posting.")
+    return rows
+
+
 class ContributionService:
     """Handles contribution recording, deposit verification, and reversal workflows."""
 
@@ -122,7 +131,7 @@ class ContributionService:
         notes: str | None = None,
         ip_address: str | None = None,
     ) -> Contribution:
-        stmt = select(Contribution).where(Contribution.id == contribution_id)
+        stmt = select(Contribution).where(Contribution.id == contribution_id).with_for_update()
         contrib = (await db.execute(stmt)).scalar_one_or_none()
         if not contrib:
             raise NotFoundError(f"Contribution '{contribution_id}' not found.")
@@ -131,10 +140,19 @@ class ContributionService:
         if contrib.status != ContributionStatus.RECORDED.value and contrib.status != ContributionStatus.RECORDED:
             raise InvalidStateTransitionError("Contribution", contrib.status, "VERIFIED")
 
+        funds = await _allocation_funds(db)
         # Automatic double-entry posting:
         # Dr 1010 Bank / Cash Control (total)
         # Cr 2010 Member Refundable Control (member_amount, tagged with member_id)
         # Cr 4010 Operating Contribution Income (operating_amount)
+        lines = [JournalLineInput(account_code="1010", debit=contrib.total_amount,
+                                  credit=Decimal("0.00"), description="Bank deposit")]
+        if contrib.member_amount:
+            lines.append(JournalLineInput(account_code="2010", debit=Decimal("0.00"), credit=contrib.member_amount,
+                                         member_id=contrib.member_id, description="Member refundable capital"))
+        if contrib.operating_amount:
+            lines.append(JournalLineInput(account_code="4010", debit=Decimal("0.00"), credit=contrib.operating_amount,
+                                         description="Operating contribution"))
         post_payload = JournalEntryCreate(
             entry_date=contrib.contribution_date,
             reference_type="CONTRIBUTION",
@@ -142,27 +160,7 @@ class ContributionService:
             entry_type=JournalEntryType.CONTRIBUTION.value,
             description=f"Monthly contribution deposit: Ref {contrib.bank_reference} ({contrib.period_label or ''})",
             idempotency_key=f"contrib-verify-{contrib.id}",
-            lines=[
-                JournalLineInput(
-                    account_code="1010",
-                    debit=contrib.total_amount,
-                    credit=Decimal("0.00"),
-                    description="Deposit to CBE",
-                ),
-                JournalLineInput(
-                    account_code="2010",
-                    debit=Decimal("0.00"),
-                    credit=contrib.member_amount,
-                    member_id=contrib.member_id,
-                    description="Member refundable capital",
-                ),
-                JournalLineInput(
-                    account_code="4010",
-                    debit=Decimal("0.00"),
-                    credit=contrib.operating_amount,
-                    description="Operating contribution",
-                ),
-            ],
+            lines=lines,
         )
         entry = await ledger_service.post_journal_entry(
             db, data=post_payload, user_id=user_id, ip_address=ip_address
@@ -175,8 +173,6 @@ class ContributionService:
         contrib.journal_entry_id = entry.id
 
         # Update fund balances if funds exist
-        funds_stmt = select(Fund).where(Fund.fund_type.in_(["MEMBER_EQUITY", "OPERATING"]))
-        funds = (await db.execute(funds_stmt)).scalars().all()
         for fund in funds:
             if fund.fund_type == "MEMBER_EQUITY":
                 fund.current_balance += contrib.member_amount
@@ -207,7 +203,7 @@ class ContributionService:
         user_id: uuid.UUID,
         ip_address: str | None = None,
     ) -> Contribution:
-        stmt = select(Contribution).where(Contribution.id == contribution_id)
+        stmt = select(Contribution).where(Contribution.id == contribution_id).with_for_update()
         contrib = (await db.execute(stmt)).scalar_one_or_none()
         if not contrib:
             raise NotFoundError(f"Contribution '{contribution_id}' not found.")
@@ -215,6 +211,11 @@ class ContributionService:
             return contrib
 
         if contrib.journal_entry_id:
+            funds = await _allocation_funds(db)
+            for fund in funds:
+                portion = contrib.member_amount if fund.fund_type == "MEMBER_EQUITY" else contrib.operating_amount
+                if fund.current_balance < portion:
+                    raise BusinessValidationError("Reconcile the affected fund before reversing this contribution.")
             await ledger_service.reverse_journal_entry(
                 db,
                 entry_id=contrib.journal_entry_id,
@@ -223,13 +224,11 @@ class ContributionService:
                 ip_address=ip_address,
             )
             # Revert fund balances if funds exist
-            funds_stmt = select(Fund).where(Fund.fund_type.in_(["MEMBER_EQUITY", "OPERATING"]))
-            funds = (await db.execute(funds_stmt)).scalars().all()
             for fund in funds:
                 if fund.fund_type == "MEMBER_EQUITY":
-                    fund.current_balance = max(Decimal("0.00"), fund.current_balance - contrib.member_amount)
+                    fund.current_balance = fund.current_balance - contrib.member_amount
                 elif fund.fund_type == "OPERATING":
-                    fund.current_balance = max(Decimal("0.00"), fund.current_balance - contrib.operating_amount)
+                    fund.current_balance = fund.current_balance - contrib.operating_amount
 
         contrib.status = ContributionStatus.DISPUTED.value
         await db.flush()

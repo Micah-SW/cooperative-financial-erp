@@ -234,8 +234,8 @@ class StatementMatchSuggestionResponse(BaseModel):
 
 
 class BankStatementSplitCreate(BaseModel):
-    split_index: int
-    amount: Decimal = Field(..., gt=0)
+    split_index: int = Field(ge=0, le=2000)
+    amount: Decimal = Field(..., gt=0, max_digits=15, decimal_places=2)
     target_type: str = Field(..., pattern=r"^(MEMBER_CONTRIBUTION|COMMERCIAL_RENT|OPERATING_INCOME|SUSPENSE_REMAINDER)$")
     target_entity_id: uuid.UUID | None = None
     period_label: str | None = None
@@ -325,7 +325,7 @@ class RentInvoiceResponse(BaseModel):
 
 
 class RentInvoicePayRequest(BaseModel):
-    amount: Decimal = Field(..., gt=0)
+    amount: Decimal = Field(..., gt=0, decimal_places=2, max_digits=15)
     payment_date: date
     bank_reference: str
     bank_account_id: uuid.UUID | None = None
@@ -634,7 +634,6 @@ class DocumentVaultResponse(BaseModel):
     file_size_bytes: int
     sha256_checksum: str
     encryption_algorithm: str
-    storage_path: str
     is_confidential: bool
     uploaded_by: uuid.UUID
     uploaded_at: datetime

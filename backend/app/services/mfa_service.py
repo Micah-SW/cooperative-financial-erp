@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import audit_service
 from app.core.enums import AuditAction
 from app.core.exceptions import BusinessValidationError, NotFoundError
+from app.core.mfa_storage import seal, unseal
 from app.core.security import hash_password, verify_password
 from app.models.break_glass import UserRecoveryCode
 from app.models.user import User
@@ -100,10 +101,14 @@ class MFAService:
         if not user:
             raise NotFoundError("User not found")
 
+        if user.is_mfa_enabled:
+            raise BusinessValidationError("MFA is already enabled")
+        if len(secret) != 32 or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" for c in secret):
+            raise BusinessValidationError("Invalid enrollment secret")
         if not verify_totp_code(secret, totp_code):
             raise BusinessValidationError("Invalid TOTP verification code. Verification failed.")
 
-        user.totp_secret = secret
+        user.totp_secret = seal(user.id, secret)
         user.is_mfa_enabled = True
         user.mfa_enrolled_at = datetime.now(UTC)
 
@@ -149,7 +154,7 @@ class MFAService:
         if not user or not user.is_mfa_enabled or not user.totp_secret:
             return False
 
-        return verify_totp_code(user.totp_secret, totp_code)
+        return verify_totp_code(unseal(user.id, user.totp_secret), totp_code)
 
     async def redeem_recovery_code(
         self,
@@ -163,8 +168,8 @@ class MFAService:
         clean_code = recovery_code.strip()
         stmt = select(UserRecoveryCode).where(
             UserRecoveryCode.user_id == user_id,
-            UserRecoveryCode.is_used == False,
-        )
+            UserRecoveryCode.is_used.is_(False),
+        ).with_for_update()
         res = await db.execute(stmt)
         active_codes = list(res.scalars().all())
 
@@ -208,6 +213,7 @@ class MFAService:
         if not verify_password(password, user.hashed_password):
             raise BusinessValidationError("Password verification failed")
 
+        user.revoked_at = datetime.now(UTC)
         user.is_mfa_enabled = False
         user.totp_secret = None
         user.mfa_enrolled_at = None

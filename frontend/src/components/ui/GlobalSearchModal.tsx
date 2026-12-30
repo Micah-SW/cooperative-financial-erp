@@ -54,7 +54,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
   const listRef = useRef<HTMLDivElement>(null);
 
   // Navigation desk items
-  const navItems: SearchResultItem[] = [
+  const routes: SearchResultItem[] = [
     {
       id: 'nav-dashboard',
       category: 'nav',
@@ -67,7 +67,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
       id: 'nav-members',
       category: 'nav',
       title: t('nav.members', 'Members Directory'),
-      subtitle: 'Registry of ~150 cooperative members and shareholdings',
+      subtitle: 'Member directory and shareholdings',
       route: '/members',
       icon: Users,
     },
@@ -140,18 +140,27 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
       category: 'nav',
       title: t('nav.approvals', 'Maker-Checker Approvals Queue'),
       subtitle: 'Pending vouchers requiring dual sign-off',
-      route: '/expenses',
+      route: '/approvals',
       icon: ShieldCheck,
     },
     {
       id: 'nav-statement',
       category: 'nav',
       title: t('nav.my_statement', 'My Passbook & Statement'),
-      subtitle: 'Individual member contribution record and dividends',
+      subtitle: 'Contribution history and current holdings',
       route: '/my-statement',
       icon: FileText,
     },
   ];
+
+  const navItems = routes.filter(({route}) => {
+    if (!user) return false;
+    if (user.role === 'MEMBER') return ['/dashboard', '/my-statement'].includes(route);
+    if (route === '/settings') return user.role === 'ADMIN';
+    if (route === '/approvals') return !['VIEWER', 'CASHIER'].includes(user.role);
+    if (route === '/reports' || route === '/bank-reconciliation') return user.role !== 'VIEWER';
+    return route !== '/my-statement';
+  });
 
   // Auto-focus input when opened
   useEffect(() => {
@@ -162,12 +171,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
     }
   }, [isOpen]);
 
+  const latest = useRef(0);
   // Aggregate search across navigation and live backend entities
   const performSearch = useCallback(
     async (q: string) => {
+      const request = ++latest.current;
       const cleanQ = q.trim().toLowerCase();
       if (!cleanQ) {
         // When empty, show default quick navigation items
+        setIsSearching(false);
         setResults(navItems.slice(0, 6));
         setSelectedIndex(0);
         return;
@@ -260,7 +272,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
 
         // 5. Match bank suspense items
         try {
-          const suspense = await bankApi.listSuspense();
+          const suspense = user.role === 'VIEWER' ? [] : await bankApi.listSuspense();
           if (suspense) {
             suspense
               .filter(
@@ -286,6 +298,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
         }
       }
 
+      if (request !== latest.current) return;
       setResults(items);
       setSelectedIndex(0);
       setIsSearching(false);
@@ -294,11 +307,12 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
   );
 
   useEffect(() => {
+    if (!isOpen) return;
     const timer = setTimeout(() => {
       performSearch(query);
     }, 180);
     return () => clearTimeout(timer);
-  }, [query, performSearch]);
+  }, [query, performSearch, isOpen]);
 
   const handleSelect = (item: SearchResultItem) => {
     onClose();

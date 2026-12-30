@@ -8,7 +8,8 @@ import {
 import { cn } from '../../utils/cn';
 import { Calendar as CalendarIcon } from 'lucide-react';
 
-export interface DualDatePickerProps {
+export interface DualDatePickerProps extends React.AriaAttributes {
+  id?: string;
   value: string; // ISO format: YYYY-MM-DD
   onChange: (isoDate: string) => void;
   className?: string;
@@ -19,7 +20,7 @@ export const DualDatePicker: React.FC<DualDatePickerProps> = ({
   value,
   onChange,
   className,
-  disabled,
+  disabled, id, ...aria
 }) => {
   const [calendarMode, setCalendarMode] = useState<'gregorian' | 'ethiopian'>('gregorian');
 
@@ -58,7 +59,7 @@ export const DualDatePicker: React.FC<DualDatePickerProps> = ({
   // Generate days based on month (1-12 have 30 days, 13 has 5 or 6 on leap year)
   const maxDays = ethMonth === 13 ? (isEthiopianLeapYear(ethYear) ? 6 : 5) : 30;
   const days = Array.from({ length: maxDays }, (_, i) => i + 1);
-  const years = Array.from({ length: 15 }, (_, i) => 2010 + i);
+  const years = Array.from({ length: 151 }, (_, i) => ethYear - 100 + i);
 
   return (
     <div className={cn('space-y-1.5', className)}>
@@ -79,7 +80,7 @@ export const DualDatePicker: React.FC<DualDatePickerProps> = ({
 
       {calendarMode === 'gregorian' ? (
         <input
-          type="date"
+          id={id} {...aria} type="date"
           value={value}
           onChange={handleGregorianChange}
           disabled={disabled}
@@ -89,7 +90,7 @@ export const DualDatePicker: React.FC<DualDatePickerProps> = ({
         <div className="grid grid-cols-3 gap-2">
           {/* Ethiopian Month */}
           <select
-            value={ethMonth}
+            id={id} {...aria} aria-label="Ethiopian month" value={ethMonth}
             onChange={(e) => {
               const newMonth = Number(e.target.value);
               const limit = newMonth === 13 ? (isEthiopianLeapYear(ethYear) ? 6 : 5) : 30;
@@ -107,7 +108,7 @@ export const DualDatePicker: React.FC<DualDatePickerProps> = ({
 
           {/* Ethiopian Day */}
           <select
-            value={ethDay > maxDays ? maxDays : ethDay}
+            aria-label="Ethiopian day" value={ethDay > maxDays ? maxDays : ethDay}
             onChange={(e) => handleEthChange(ethYear, ethMonth, Number(e.target.value))}
             disabled={disabled}
             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 disabled:bg-slate-50 dark:disabled:bg-slate-800"
@@ -121,7 +122,7 @@ export const DualDatePicker: React.FC<DualDatePickerProps> = ({
 
           {/* Ethiopian Year */}
           <select
-            value={ethYear}
+            aria-label="Ethiopian year" value={ethYear}
             onChange={(e) => {
               const newYear = Number(e.target.value);
               const limit = ethMonth === 13 ? (isEthiopianLeapYear(newYear) ? 6 : 5) : 30;

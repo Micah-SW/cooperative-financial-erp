@@ -9,15 +9,14 @@ Endpoints:
     POST /auth/mfa/disable — Disable MFA with password verification
 """
 
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db
-from app.core.exceptions import AuthenticationError, NotFoundError
-from app.core.security import create_access_token
+from app.core.exceptions import AuthenticationError
+from app.services.auth_service import auth_service
 from app.models.user import User
 from app.schemas.auth import TokenResponse
 from app.schemas.mfa import (
@@ -86,27 +85,17 @@ async def recover_mfa(
     res = await db.execute(stmt)
     user = res.scalars().first()
     if not user:
-        raise NotFoundError("User not found")
+        raise AuthenticationError("Invalid recovery credentials")
 
-    if not user.is_active:
-        raise AuthenticationError("User account is inactive or suspended")
-
-    if user.locked_until:
-        locked_until_utc = user.locked_until if user.locked_until.tzinfo else user.locked_until.replace(tzinfo=UTC)
-        if locked_until_utc > datetime.now(UTC):
-            raise AuthenticationError("User account is temporarily locked")
-
-    redeemed = await mfa_service.redeem_recovery_code(
-        db,
-        user_id=user.id,
-        recovery_code=data.recovery_code,
-    )
-    if not redeemed:
-        raise AuthenticationError("Invalid or already redeemed recovery code")
-
+    try:
+        token, _ = await auth_service.authenticate(
+            db, username=user.username, password=data.password,
+            second_factor=data.recovery_code, recovery_only=True,
+        )
+    except AuthenticationError:
+        await db.commit()
+        raise
     await db.commit()
-
-    token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role})
     return TokenResponse(access_token=token, token_type="bearer")
 
 

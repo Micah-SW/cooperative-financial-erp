@@ -1,3 +1,4 @@
+import { useLanguage } from '../context/LanguageContext';
 import React, { useEffect, useState, useCallback } from 'react';
 import { usersApi, configApi, auditApi } from '../api';
 import {
@@ -37,6 +38,7 @@ import {
 import { getErrorMessage } from '../api/client';
 
 export const SettingsPage: React.FC = () => {
+  const { language } = useLanguage();
   const { user } = useAuth();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'users' | 'config' | 'audit'>('users');
@@ -49,6 +51,8 @@ export const SettingsPage: React.FC = () => {
   // ==========================================
   // USERS TAB STATE
   // ==========================================
+  const [linkTarget, setLinkTarget] = useState<UserResponse | null>(null);
+  const [linking, setLinking] = useState(false);
   const [usersData, setUsersData] = useState<PaginatedResult<UserResponse>>({
     items: [],
     total: 0,
@@ -112,7 +116,11 @@ export const SettingsPage: React.FC = () => {
     setUsersError(null);
     try {
       const res = await usersApi.listUsers({ per_page: 50 });
-      setUsersData(res);
+      const items = [...res.items];
+      for (let page = 2; page <= res.pages; page++) {
+        items.push(...(await usersApi.listUsers({page, per_page:50})).items);
+      }
+      setUsersData({...res, items});
     } catch (err: unknown) {
       setUsersError(getErrorMessage(err));
     } finally {
@@ -252,11 +260,11 @@ export const SettingsPage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
           <Settings className="h-6 w-6 text-emerald-600" />
-          System Settings & Administrative Console
-        </h1>
+            {language === 'am' ? 'ቅንብሮች' : 'Settings'}
+          </h1>
         <p className="text-sm text-gray-500 mt-1">
-          User administration, effective-dated system parameters, and append-only audit trail
-        </p>
+            {language === 'am' ? 'የተጠቃሚዎችን መብትና የማህበሩን ደንቦች ያስተዳድሩ።' : 'Manage user access and review changes to cooperative rules.'}
+          </p>
       </div>
 
       {/* Tabs */}
@@ -359,6 +367,9 @@ export const SettingsPage: React.FC = () => {
                         {new Date(u.created_at).toLocaleDateString()}
                       </td>
                       <td className="px-5 py-3 text-right">
+                        {u.is_active && u.role === 'MEMBER' && !u.member_id && (
+                          <Button variant="outline" size="sm" onClick={() => setLinkTarget(u)}>Link member</Button>
+                        )}
                         {u.is_active && u.username !== 'admin' && (
                           <Button
                             size="sm"
@@ -527,6 +538,31 @@ export const SettingsPage: React.FC = () => {
 
       {/* Create User Modal */}
       <Modal
+        isOpen={!!linkTarget}
+        title="Link a member account"
+        onClose={() => setLinkTarget(null)}
+      >
+        {linkTarget && <form className="space-y-4" onSubmit={async event => {
+          event.preventDefault();
+          const member_number = String(new FormData(event.currentTarget).get('member_number')).trim();
+          setLinking(true);
+          try {
+            await usersApi.updateUser(linkTarget.id, {member_number});
+            setLinkTarget(null);
+            toast.success('Member account linked.');
+            await loadUsers();
+          } catch (error) {
+            toast.error(getErrorMessage(error));
+          } finally {
+            setLinking(false);
+          }
+        }}>
+          <p>Verify the identity of {linkTarget.full_name} (@{linkTarget.username}) before granting access to personal records. This link cannot be reassigned here.</p>
+          <input required name="member_number" maxLength={20} aria-label="Member number" placeholder="Member number" className="w-full rounded-lg border p-3"/>
+          <Button type="submit" isLoading={linking}>Confirm link</Button>
+        </form>}
+      </Modal>
+      <Modal
         isOpen={isUserModalOpen}
         onClose={() => setIsUserModalOpen(false)}
         title="Create Cooperative System Operator"
@@ -571,7 +607,7 @@ export const SettingsPage: React.FC = () => {
           <FormField label="System Role" required>
             <select
               value={userForm.role}
-              onChange={(e) => setUserForm({ ...userForm, role: e.target.value as UserRole })}
+              onChange={(e) => setUserForm({ ...userForm, member_number: undefined, role: e.target.value as UserRole })}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-emerald-500 font-semibold"
             >
               <option value="ADMIN">ADMIN (Full access)</option>
@@ -579,9 +615,20 @@ export const SettingsPage: React.FC = () => {
               <option value="CASHIER">CASHIER (Disbursements & receipts)</option>
               <option value="TREASURER">TREASURER (Interfund & approvals)</option>
               <option value="AUDITOR">AUDITOR (Read-only ledger & reports)</option>
+              <option value="MEMBER">MEMBER (Personal portal)</option>
               <option value="VIEWER">VIEWER (Read-only)</option>
             </select>
           </FormField>
+
+          {userForm.role === 'MEMBER' && (
+            <FormField label="Member number" required>
+              <input required maxLength={20} aria-label="Member number"
+                value={userForm.member_number ?? ''}
+                onChange={e => setUserForm({ ...userForm, member_number: e.target.value })}
+                className="w-full rounded-lg border px-3 py-2 text-sm" />
+              <p className="mt-2 text-xs">Verify the number and identity against the member directory before granting access.</p>
+            </FormField>
+          )}
 
           <FormField label="Initial Password" required>
             <input

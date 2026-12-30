@@ -17,23 +17,13 @@ export interface AuthContextType {
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<UserResponse | null>(() => {
-    try {
-      const stored = localStorage.getItem('coop_user') || localStorage.getItem('user');
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  const [token, setToken] = useState<string | null>(() => {
-    return localStorage.getItem('coop_token') || localStorage.getItem('access_token') || null;
-  });
+  const [user, setUser] = useState<UserResponse | null>(null);
+  const [token, setToken] = useState(() => sessionStorage.getItem('coop_token'));
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const refreshUser = useCallback(async () => {
-    const activeToken = localStorage.getItem('coop_token') || localStorage.getItem('access_token');
+    const activeToken = sessionStorage.getItem('coop_token');
     if (!activeToken) {
       setUser(null);
       setToken(null);
@@ -43,15 +33,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const userData = await authApi.getMe();
-      setUser(userData);
-      localStorage.setItem('coop_user', JSON.stringify(userData));
-      localStorage.setItem('user', JSON.stringify(userData));
+      if (sessionStorage.getItem('coop_token') === activeToken) setUser(userData);
     } catch (err) {
-      // 401 or invalid token
-      localStorage.removeItem('coop_token');
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('coop_user');
-      localStorage.removeItem('user');
+      if (sessionStorage.getItem('coop_token') !== activeToken) return;
+      sessionStorage.removeItem('coop_token');
       setUser(null);
       setToken(null);
     } finally {
@@ -60,6 +45,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    // Retire credentials and profiles retained by older releases.
+    for (const key of ['coop_token', 'coop_user', 'access_token', 'user']) localStorage.removeItem(key);
     refreshUser();
   }, [refreshUser]);
 
@@ -68,21 +55,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const accessToken = res.access_token;
     const userData = res.user;
 
-    localStorage.setItem('coop_token', accessToken);
-    localStorage.setItem('access_token', accessToken);
-    localStorage.setItem('coop_user', JSON.stringify(userData));
-    localStorage.setItem('user', JSON.stringify(userData));
-
+    sessionStorage.setItem('coop_token', accessToken);
     setToken(accessToken);
     setUser(userData);
     return res;
   };
 
-  const logout = () => {
-    localStorage.removeItem('coop_token');
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('coop_user');
-    localStorage.removeItem('user');
+  const logout = async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // Clear local credentials even when offline.
+    }
+    sessionStorage.removeItem('coop_token');
     setToken(null);
     setUser(null);
     window.location.href = '/login';
@@ -93,7 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!user) return false;
       return roles.includes(user.role);
     },
-    [user]
+    [user],
   );
 
   const hasAnyRole = useCallback(
@@ -101,7 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!user) return false;
       return roles.includes(user.role);
     },
-    [user]
+    [user],
   );
 
   return (

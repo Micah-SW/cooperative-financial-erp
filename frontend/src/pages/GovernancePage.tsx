@@ -1,3 +1,4 @@
+import { useAuth } from '../context/AuthContext';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Landmark,
@@ -21,15 +22,7 @@ import {
   ResolutionCategory,
 } from '../api/governance';
 import { vaultApi, DocumentVaultItem } from '../api/vault';
-import {
-  KpiCard,
-  DataTable,
-  Column,
-  Badge,
-  Button,
-  Modal,
-  FormField,
-} from '../components/ui';
+import { KpiCard, DataTable, Column, Badge, Button, Modal, FormField } from '../components/ui';
 import { formatDualDate } from '../utils/ethiopianDate';
 
 type GovernanceTab = 'MEETINGS' | 'RESOLUTIONS' | 'VAULT';
@@ -37,7 +30,10 @@ type GovernanceTab = 'MEETINGS' | 'RESOLUTIONS' | 'VAULT';
 export const GovernancePage: React.FC = () => {
   const { toast } = useToast();
   const { language } = useLanguage();
-
+  const { user } = useAuth();
+  const admin = user?.role === 'ADMIN';
+  const write = admin || user?.role === 'OFFICER';
+  const vault = write || user?.role === 'TREASURER' || user?.role === 'AUDITOR';
 
   const [activeTab, setActiveTab] = useState<GovernanceTab>('MEETINGS');
   const [meetings, setMeetings] = useState<BoardMeeting[]>([]);
@@ -53,25 +49,25 @@ export const GovernancePage: React.FC = () => {
 
   // Meeting Form
   const [meetingForm, setMeetingForm] = useState({
-    meeting_number: `BM-2024-${String(meetings.length + 1).padStart(3, '0')}`,
+    meeting_number: '',
     meeting_date: new Date().toISOString().split('T')[0],
     meeting_type: 'REGULAR_BOARD' as MeetingType,
-    location: 'Cooperative Headquarters, Addis Ababa',
-    total_eligible_members: 9,
-    members_present_count: 8,
-    agenda: 'Review of Q1 Financial Statements, Mall Construction Phase 2, and Member Exit Settlements.',
-    meeting_minutes: 'The Board convened at 10:00 AM. Quorum confirmed with 8 of 9 directors present (88.9%). All agenda items reviewed and adopted unanimously.',
-    presided_by: 'Woizero Aster Mamo, Board Chairwoman',
+    location: '',
+    total_eligible_members: 0,
+    members_present_count: 0,
+    agenda: '',
+    meeting_minutes: '',
+    presided_by: '',
   });
 
   // Resolution Form
   const [resForm, setResForm] = useState({
     meeting_id: '',
-    resolution_number: `RES-2024-${String(resolutions.length + 1).padStart(3, '0')}`,
-    title: 'Adoption of FY2017 Capital Expenditure Budget for Mall Phase 2',
+    resolution_number: '',
+    title: '',
     category: 'BUDGET_APPROVAL' as ResolutionCategory,
-    resolution_text: 'Resolved that the Board of Directors hereby approves the drawdown of ETB 2,500,000 from Restricted Capital Project Fund for Mall Phase 2 construction milestone payments subject to maker-checker dual authorization.',
-    votes_in_favor: 8,
+    resolution_text: '',
+    votes_in_favor: 0,
     votes_against: 0,
     votes_abstained: 0,
     effective_date: new Date().toISOString().split('T')[0],
@@ -79,7 +75,7 @@ export const GovernancePage: React.FC = () => {
 
   // Vault Upload Form
   const [uploadForm, setUploadForm] = useState({
-    entity_type: 'GOVERNANCE_MEETING',
+    entity_type: 'MEETING_MINUTES',
     entity_id: '',
     is_confidential: true,
     file: null as File | null,
@@ -88,35 +84,24 @@ export const GovernancePage: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [meetingsData, resData] = await Promise.all([
-        governanceApi.listMeetings().catch(() => []),
-        governanceApi.listResolutions().catch(() => []),
+      const [meetingsData, resData, docs] = await Promise.all([
+        governanceApi.listMeetings(),
+        governanceApi.listResolutions(),
+        vault ? vaultApi.register() : [],
       ]);
+      setVaultDocs(docs);
       setMeetings(meetingsData);
       setResolutions(resData);
-      if (meetingsData.length > 0 && !resForm.meeting_id) {
-        setResForm((prev) => ({ ...prev, meeting_id: meetingsData[0].id }));
-      }
     } catch {
       toast.error(language === 'am' ? 'የአመራር መረጃን ማምጣት አልተቻለም' : 'Failed to load governance data.');
     } finally {
       setLoading(false);
     }
-  }, [resForm.meeting_id, toast, language]);
+  }, [toast, language, vault]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  // Load vault docs for first meeting or entity if present
-  useEffect(() => {
-    if (meetings.length > 0) {
-      vaultApi
-        .listEntityDocuments('GOVERNANCE_MEETING', meetings[0].id)
-        .then((docs) => setVaultDocs(docs))
-        .catch(() => setVaultDocs([]));
-    }
-  }, [meetings]);
 
   // KPIs
   const kpis = useMemo(() => {
@@ -127,13 +112,13 @@ export const GovernancePage: React.FC = () => {
             meetings.reduce((acc, m) => acc + (parseFloat(m.quorum_percentage) || 0), 0) /
             meetings.length
           ).toFixed(1)
-        : '88.9';
+        : null;
     const activeRes = resolutions.filter((r) => r.status === 'ADOPTED').length;
-    const totalDocs = vaultDocs.length || 14;
+    const totalDocs = vaultDocs.length;
 
     return {
       totalMeetings,
-      avgQuorum: `${avgQuorum}%`,
+      avgQuorum: avgQuorum === null ? '—' : `${avgQuorum}%`,
       activeRes,
       totalDocs,
     };
@@ -146,9 +131,18 @@ export const GovernancePage: React.FC = () => {
     try {
       await governanceApi.createMeeting(meetingForm);
       toast.success(
-        language === 'am' ? 'የቦርድ ስብሰባ ቃለ-ጉባዔ ተመዝግቧል' : 'Board meeting minutes created and quorum verified.'
+        language === 'am'
+          ? 'የቦርድ ስብሰባ ቃለ-ጉባዔ ተመዝግቧል'
+          : 'Board meeting minutes created and quorum verified.',
       );
       setIsMeetingModalOpen(false);
+      setMeetingForm({
+        ...meetingForm,
+        meeting_number: '',
+        agenda: '',
+        meeting_minutes: '',
+        members_present_count: 0,
+      });
       await loadData();
     } catch {
       toast.error(language === 'am' ? 'ስብሰባውን መመዝገብ አልተቻለም' : 'Failed to create board meeting.');
@@ -177,7 +171,7 @@ export const GovernancePage: React.FC = () => {
       toast.success(
         language === 'am'
           ? 'ቃለ-ጉባዔው ለአባላት ይፋ ተደርጓል'
-          : 'Meeting minutes published for cooperative membership access.'
+          : 'Meeting minutes published for cooperative membership access.',
       );
       await loadData();
     } catch {
@@ -190,7 +184,9 @@ export const GovernancePage: React.FC = () => {
   const handleCreateResolution = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resForm.meeting_id) {
-      toast.warning(language === 'am' ? 'እባክዎ ተዛማጅ ስብሰባ ይምረጡ' : 'Please select associated board meeting.');
+      toast.warning(
+        language === 'am' ? 'እባክዎ ተዛማጅ ስብሰባ ይምረጡ' : 'Please select associated board meeting.',
+      );
       return;
     }
 
@@ -198,9 +194,18 @@ export const GovernancePage: React.FC = () => {
     try {
       await governanceApi.createResolution(resForm);
       toast.success(
-        language === 'am' ? 'የቦርድ ውሳኔ (Resolution) ተመዝግቧል' : 'Board resolution formally recorded.'
+        language === 'am' ? 'የቦርድ ውሳኔ (Resolution) ተመዝግቧል' : 'Board resolution formally recorded.',
       );
       setIsResolutionModalOpen(false);
+      setResForm({
+        ...resForm,
+        resolution_number: '',
+        title: '',
+        resolution_text: '',
+        votes_in_favor: 0,
+        votes_against: 0,
+        votes_abstained: 0,
+      });
       await loadData();
     } catch {
       toast.error(language === 'am' ? 'ውሳኔውን መመዝገብ አልተቻለም' : 'Failed to create board resolution.');
@@ -216,7 +221,7 @@ export const GovernancePage: React.FC = () => {
       return;
     }
 
-    const entityId = uploadForm.entity_id || (meetings[0] ? meetings[0].id : '00000000-0000-0000-0000-000000000001');
+    const entityId = uploadForm.entity_id;
 
     setActionInProgress(true);
     try {
@@ -224,12 +229,12 @@ export const GovernancePage: React.FC = () => {
         uploadForm.entity_type,
         entityId,
         uploadForm.file,
-        uploadForm.is_confidential
+        uploadForm.is_confidential,
       );
       toast.success(
         language === 'am'
           ? 'ሰነዱ በAES-256 ተመስጥሮ በቮልት ተቀምጧል'
-          : 'Document securely encrypted (AES-256-GCM) and stored in vault.'
+          : 'Document securely encrypted (AES-256-GCM) and stored in vault.',
       );
       setVaultDocs((prev) => [doc, ...prev]);
       setIsUploadModalOpen(false);
@@ -285,19 +290,15 @@ export const GovernancePage: React.FC = () => {
     },
     {
       header: language === 'am' ? 'ሰብሳቢ' : 'Presided By',
-      accessor: (m: BoardMeeting) => <span className="text-xs text-slate-600 dark:text-slate-400">{m.presided_by}</span>,
+      accessor: (m: BoardMeeting) => (
+        <span className="text-xs text-slate-600 dark:text-slate-400">{m.presided_by}</span>
+      ),
     },
     {
       header: language === 'am' ? 'ሁኔታ' : 'Status',
       accessor: (m: BoardMeeting) => (
         <Badge
-          variant={
-            m.status === 'PUBLISHED'
-              ? 'success'
-              : m.status === 'MINUTES_APPROVED'
-              ? 'info'
-              : 'warning'
-          }
+          variant={m.status === 'PUBLISHED' ? 'success' : m.status === 'APPROVED' ? 'info' : 'warning'}
         >
           {m.status.replace('_', ' ')}
         </Badge>
@@ -307,7 +308,9 @@ export const GovernancePage: React.FC = () => {
       header: language === 'am' ? 'እርምጃ' : 'Actions',
       accessor: (m: BoardMeeting) => (
         <div className="flex items-center space-x-2">
-          {m.status === 'SCHEDULED' || m.status === 'IN_SESSION' || m.status === 'ADJOURNED' ? (
+          {!admin ? (
+            '—'
+          ) : m.status === 'DRAFT' ? (
             <Button
               size="sm"
               variant="outline"
@@ -316,7 +319,7 @@ export const GovernancePage: React.FC = () => {
             >
               {language === 'am' ? 'አጽድቅ' : 'Approve'}
             </Button>
-          ) : m.status === 'MINUTES_APPROVED' ? (
+          ) : m.status === 'APPROVED' ? (
             <Button
               size="sm"
               variant="outline"
@@ -358,11 +361,7 @@ export const GovernancePage: React.FC = () => {
     },
     {
       header: language === 'am' ? 'ዓይነት' : 'Category',
-      accessor: (r: BoardResolution) => (
-        <Badge variant="neutral">
-          {r.category.replace('_', ' ')}
-        </Badge>
-      ),
+      accessor: (r: BoardResolution) => <Badge variant="neutral">{r.category.replace('_', ' ')}</Badge>,
     },
     {
       header: language === 'am' ? 'ድምፅ (ድጋፍ/ተቃውሞ/ተአቅቦ)' : 'Vote Tally (For/Ag/Ab)',
@@ -383,9 +382,7 @@ export const GovernancePage: React.FC = () => {
     {
       header: language === 'am' ? 'ሁኔታ' : 'Status',
       accessor: (r: BoardResolution) => (
-        <Badge variant={r.status === 'ADOPTED' ? 'success' : 'danger'}>
-          {r.status}
-        </Badge>
+        <Badge variant={r.status === 'ADOPTED' ? 'success' : 'danger'}>{r.status}</Badge>
       ),
     },
   ];
@@ -423,7 +420,10 @@ export const GovernancePage: React.FC = () => {
     {
       header: language === 'am' ? 'SHA-256 ማረጋገጫ' : 'SHA-256 Integrity Hash',
       accessor: (d: DocumentVaultItem) => (
-        <span className="font-mono text-[10px] text-slate-400 truncate max-w-[140px] block" title={d.sha256_checksum}>
+        <span
+          className="font-mono text-[10px] text-slate-400 truncate max-w-[140px] block"
+          title={d.sha256_checksum}
+        >
           {d.sha256_checksum}
         </span>
       ),
@@ -443,7 +443,11 @@ export const GovernancePage: React.FC = () => {
           size="sm"
           variant="outline"
           className="text-xs"
-          onClick={() => vaultApi.downloadDocument(d.id, d.filename)}
+          onClick={() =>
+            vaultApi
+              .downloadDocument(d.id, d.filename)
+              .catch(() => toast.error('Unable to download this document.'))
+          }
         >
           <Download className="w-3.5 h-3.5 mr-1" />
           {language === 'am' ? 'አውርድ' : 'Download'}
@@ -452,7 +456,6 @@ export const GovernancePage: React.FC = () => {
     },
   ];
 
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -460,12 +463,12 @@ export const GovernancePage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-serif font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
             <Landmark className="w-7 h-7 text-emerald-700 dark:text-emerald-500" />
-            {language === 'am' ? 'የስራ አመራር ቦርድ እና ቮልት' : 'Board Governance & Document Vault'}
+            {language === 'am' ? 'የስራ አመራር ቦርድ እና ቮልት' : 'Governance and vault'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {language === 'am'
               ? 'የቦርድ ስብሰባዎች፣ የምልዓተ-ጉባዔ ምጣኔ (>=67%)፣ ውሳኔዎች (UBR-1 እስከ UBR-18) እና የተመሰጠረ ሰነድ ማስቀመጫ'
-              : 'Board governance meetings, quorum verification (>=67%), bylaws policy quarantine resolutions, and AES-256 encrypted vault.'}
+              : 'Record meetings and resolutions, then file supporting documents.'}
           </p>
         </div>
 
@@ -474,19 +477,19 @@ export const GovernancePage: React.FC = () => {
             <RotateCcw className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             {language === 'am' ? 'አድስ' : 'Refresh'}
           </Button>
-          {activeTab === 'MEETINGS' && (
+          {write && activeTab === 'MEETINGS' && (
             <Button variant="primary" size="sm" onClick={() => setIsMeetingModalOpen(true)}>
               <Plus className="w-4 h-4 mr-1.5" />
               {language === 'am' ? 'አዲስ ስብሰባ መዝግብ' : 'Record Board Meeting'}
             </Button>
           )}
-          {activeTab === 'RESOLUTIONS' && (
+          {write && activeTab === 'RESOLUTIONS' && (
             <Button variant="primary" size="sm" onClick={() => setIsResolutionModalOpen(true)}>
               <Plus className="w-4 h-4 mr-1.5" />
               {language === 'am' ? 'አዲስ ውሳኔ አጽድቅ' : 'Adopt Resolution'}
             </Button>
           )}
-          {activeTab === 'VAULT' && (
+          {vault && activeTab === 'VAULT' && (
             <Button variant="primary" size="sm" onClick={() => setIsUploadModalOpen(true)}>
               <FileUp className="w-4 h-4 mr-1.5" />
               {language === 'am' ? 'ሰነድ በምስጢር ስቀል' : 'Encrypt & Upload Doc'}
@@ -496,7 +499,7 @@ export const GovernancePage: React.FC = () => {
       </div>
 
       {/* KPI Overview Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title={language === 'am' ? 'የተካሄዱ የቦርድ ስብሰባዎች' : 'Board Meetings Held'}
           value={kpis.totalMeetings}
@@ -511,7 +514,7 @@ export const GovernancePage: React.FC = () => {
           icon={Scale}
           isLoading={loading}
           variant="primary"
-          subtitle={language === 'am' ? 'ህጋዊ ምጣኔ >= 67% ተሟልቷል' : 'Statutory >= 67% threshold satisfied'}
+          subtitle={language === 'am' ? 'የተመዘገበ ተሳትፎ' : 'Across recorded meetings'}
         />
         <KpiCard
           title={language === 'am' ? 'ተግባራዊ የተደረጉ ውሳኔዎች' : 'Adopted Resolutions'}
@@ -523,13 +526,12 @@ export const GovernancePage: React.FC = () => {
         />
         <KpiCard
           title={language === 'am' ? 'በቮልት ውስጥ ያሉ የተመሰጠሩ ሰነዶች' : 'Encrypted Vault Records'}
-          value={kpis.totalDocs}
+          value={vault ? kpis.totalDocs : '—'}
           icon={Lock}
           isLoading={loading}
           variant="success"
           subtitle={language === 'am' ? 'AES-256-GCM + SHA-256' : 'AES-256-GCM + SHA-256'}
         />
-
       </div>
 
       {/* Tab Switcher */}
@@ -558,17 +560,19 @@ export const GovernancePage: React.FC = () => {
           {language === 'am' ? 'የቦርድ ውሳኔዎች (Resolutions & UBRs)' : 'Board Resolutions & Policy'}
         </button>
 
-        <button
-          onClick={() => setActiveTab('VAULT')}
-          className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors flex items-center gap-2 ${
-            activeTab === 'VAULT'
-              ? 'bg-emerald-700 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Lock className="w-4 h-4" />
-          {language === 'am' ? 'የተመሰጠረ ሰነድ ቮልት (Document Vault)' : 'Encrypted Document Vault'}
-        </button>
+        {vault && (
+          <button
+            onClick={() => setActiveTab('VAULT')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors flex items-center gap-2 ${
+              activeTab === 'VAULT'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Lock className="w-4 h-4" />
+            {language === 'am' ? 'የተመሰጠረ ሰነድ ቮልት (Document Vault)' : 'Encrypted Document Vault'}
+          </button>
+        )}
       </div>
 
       {/* Tab 1: Meetings */}
@@ -606,7 +610,6 @@ export const GovernancePage: React.FC = () => {
           />
         </div>
       )}
-
 
       {/* Modal: Create Meeting */}
       <Modal
@@ -657,7 +660,10 @@ export const GovernancePage: React.FC = () => {
                 required
                 value={meetingForm.members_present_count}
                 onChange={(e) =>
-                  setMeetingForm({ ...meetingForm, members_present_count: parseInt(e.target.value) || 0 })
+                  setMeetingForm({
+                    ...meetingForm,
+                    members_present_count: parseInt(e.target.value) || 0,
+                  })
                 }
                 className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
               />
@@ -670,13 +676,35 @@ export const GovernancePage: React.FC = () => {
                 required
                 value={meetingForm.total_eligible_members}
                 onChange={(e) =>
-                  setMeetingForm({ ...meetingForm, total_eligible_members: parseInt(e.target.value) || 0 })
+                  setMeetingForm({
+                    ...meetingForm,
+                    total_eligible_members: parseInt(e.target.value) || 0,
+                  })
                 }
                 className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
               />
             </FormField>
           </div>
 
+          <div className="work-form">
+            <label>
+              Chairperson
+              <input
+                required
+                minLength={2}
+                value={meetingForm.presided_by}
+                onChange={(e) => setMeetingForm({ ...meetingForm, presided_by: e.target.value })}
+              />
+            </label>
+            <label>
+              Location
+              <input
+                required
+                value={meetingForm.location}
+                onChange={(e) => setMeetingForm({ ...meetingForm, location: e.target.value })}
+              />
+            </label>
+          </div>
           <FormField label={language === 'am' ? 'የስብሰባው አጀንዳ *' : 'Meeting Agenda *'}>
             <textarea
               rows={2}
@@ -720,6 +748,32 @@ export const GovernancePage: React.FC = () => {
         title={language === 'am' ? 'አዲስ የቦርድ ውሳኔ (Resolution) ማጽደቂያ' : 'Adopt Board Resolution'}
       >
         <form onSubmit={handleCreateResolution} className="space-y-4">
+          <div className="work-form">
+            <label>
+              Meeting
+              <select
+                required
+                value={resForm.meeting_id}
+                onChange={(e) => setResForm({ ...resForm, meeting_id: e.target.value })}
+              >
+                <option value="">Select a meeting</option>
+                {meetings.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.meeting_number} · {m.meeting_date}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Effective date
+              <input
+                required
+                type="date"
+                value={resForm.effective_date}
+                onChange={(e) => setResForm({ ...resForm, effective_date: e.target.value })}
+              />
+            </label>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label={language === 'am' ? 'የውሳኔ ቁጥር *' : 'Resolution Number *'}>
               <input
@@ -773,7 +827,9 @@ export const GovernancePage: React.FC = () => {
                 type="number"
                 min="0"
                 value={resForm.votes_in_favor}
-                onChange={(e) => setResForm({ ...resForm, votes_in_favor: parseInt(e.target.value) || 0 })}
+                onChange={(e) =>
+                  setResForm({ ...resForm, votes_in_favor: parseInt(e.target.value) || 0 })
+                }
                 className="w-full text-xs p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
               />
             </FormField>
@@ -782,7 +838,9 @@ export const GovernancePage: React.FC = () => {
                 type="number"
                 min="0"
                 value={resForm.votes_against}
-                onChange={(e) => setResForm({ ...resForm, votes_against: parseInt(e.target.value) || 0 })}
+                onChange={(e) =>
+                  setResForm({ ...resForm, votes_against: parseInt(e.target.value) || 0 })
+                }
                 className="w-full text-xs p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
               />
             </FormField>
@@ -791,7 +849,9 @@ export const GovernancePage: React.FC = () => {
                 type="number"
                 min="0"
                 value={resForm.votes_abstained}
-                onChange={(e) => setResForm({ ...resForm, votes_abstained: parseInt(e.target.value) || 0 })}
+                onChange={(e) =>
+                  setResForm({ ...resForm, votes_abstained: parseInt(e.target.value) || 0 })
+                }
                 className="w-full text-xs p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
               />
             </FormField>
@@ -817,13 +877,16 @@ export const GovernancePage: React.FC = () => {
       <Modal
         isOpen={isUploadModalOpen}
         onClose={() => setIsUploadModalOpen(false)}
-        title={language === 'am' ? 'ሰነድ በምስጢር ወደ ቮልት ስቀል (AES-256)' : 'Encrypt & Store Document in Vault'}
+        title={
+          language === 'am' ? 'ሰነድ በምስጢር ወደ ቮልት ስቀል (AES-256)' : 'Encrypt & Store Document in Vault'
+        }
       >
         <form onSubmit={handleUploadVaultDoc} className="space-y-4">
           <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 rounded-lg text-xs flex items-center gap-2.5">
             <Lock className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="text-slate-700 dark:text-slate-300">
-              Files uploaded to the vault are encrypted client-safe with AES-256-GCM and verified with SHA-256 integrity checksums.
+              Files uploaded to the vault are encrypted client-safe with AES-256-GCM and verified with
+              SHA-256 integrity checksums.
             </span>
           </div>
 
@@ -831,7 +894,9 @@ export const GovernancePage: React.FC = () => {
             <input
               type="file"
               required
-              onChange={(e) => setUploadForm({ ...uploadForm, file: e.target.files ? e.target.files[0] : null })}
+              onChange={(e) =>
+                setUploadForm({ ...uploadForm, file: e.target.files ? e.target.files[0] : null })
+              }
               className="w-full text-xs p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
             />
           </FormField>
@@ -839,17 +904,51 @@ export const GovernancePage: React.FC = () => {
           <FormField label={language === 'am' ? 'የሰነድ ዓይነት *' : 'Entity Classification *'}>
             <select
               value={uploadForm.entity_type}
-              onChange={(e) => setUploadForm({ ...uploadForm, entity_type: e.target.value })}
+              onChange={(e) =>
+                setUploadForm({ ...uploadForm, entity_type: e.target.value, entity_id: '' })
+              }
               className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
             >
-              <option value="GOVERNANCE_MEETING">Board Governance Minutes</option>
+              <option value="MEETING_MINUTES">Board Governance Minutes</option>
               <option value="BOARD_RESOLUTION">Formal Resolution Document</option>
               <option value="AUDIT_REPORT">External Audit Certificate</option>
-              <option value="COMMERCIAL_LEASE">Commercial Lease Contract</option>
-              <option value="PROJECT_CONTRACT">Contractor Retention Agreement</option>
+              <option value="LEASE_AGREEMENT">Commercial Lease Contract</option>
+              <option value="CONTRACTOR_CONTRACT">Contractor Retention Agreement</option>
             </select>
           </FormField>
 
+          <div className="work-form">
+            <label>
+              Linked record
+              {['MEETING_MINUTES', 'BOARD_RESOLUTION'].includes(uploadForm.entity_type) ? (
+                <select
+                  required
+                  value={uploadForm.entity_id}
+                  onChange={(e) => setUploadForm({ ...uploadForm, entity_id: e.target.value })}
+                >
+                  <option value="">Select a record</option>
+                  {uploadForm.entity_type === 'MEETING_MINUTES'
+                    ? meetings.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.meeting_number}
+                        </option>
+                      ))
+                    : resolutions.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.resolution_number} · {r.title}
+                        </option>
+                      ))}
+                </select>
+              ) : (
+                <input
+                  required
+                  placeholder="Record ID (UUID)"
+                  value={uploadForm.entity_id}
+                  onChange={(e) => setUploadForm({ ...uploadForm, entity_id: e.target.value })}
+                />
+              )}
+            </label>
+          </div>
           <div className="flex items-center space-x-2">
             <input
               type="checkbox"
@@ -859,7 +958,9 @@ export const GovernancePage: React.FC = () => {
               className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
             />
             <label htmlFor="confidential" className="text-xs text-slate-700 dark:text-slate-300">
-              {language === 'am' ? 'ከፍተኛ ሚስጥራዊ ሰነድ (Strict RBAC Quarantine)' : 'Confidential (Strict RBAC Quarantine)'}
+              {language === 'am'
+                ? 'ከፍተኛ ሚስጥራዊ ሰነድ (Strict RBAC Quarantine)'
+                : 'Confidential (Strict RBAC Quarantine)'}
             </label>
           </div>
 
@@ -873,7 +974,11 @@ export const GovernancePage: React.FC = () => {
               {language === 'am' ? 'ሰርዝ' : 'Cancel'}
             </Button>
             <Button type="submit" variant="primary" disabled={actionInProgress}>
-              {actionInProgress ? 'Encrypting & Uploading...' : language === 'am' ? 'ስቀል እና ምስጥር' : 'Encrypt & Store'}
+              {actionInProgress
+                ? 'Encrypting & Uploading...'
+                : language === 'am'
+                  ? 'ስቀል እና ምስጥር'
+                  : 'Encrypt & Store'}
             </Button>
           </div>
         </form>

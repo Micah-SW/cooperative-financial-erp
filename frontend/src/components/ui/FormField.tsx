@@ -23,7 +23,7 @@ export const FormField: React.FC<FormFieldProps> = ({
   children,
 }) => {
   const generatedId = useId();
-  const fieldId = id || htmlFor || generatedId;
+  const fieldId = (React.isValidElement<{id?: string}>(children) && children.props.id) || id || htmlFor || generatedId;
   const errorId = error ? `${fieldId}-error` : undefined;
   const helperId = helperText ? `${fieldId}-helper` : undefined;
 

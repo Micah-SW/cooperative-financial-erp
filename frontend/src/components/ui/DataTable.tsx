@@ -44,7 +44,7 @@ export function DataTable<T>({
   data,
   keyExtractor,
   isLoading = false,
-  emptyMessage = 'No records found.',
+  emptyMessage,
   onRowClick,
   searchQuery,
   onSearchChange,
@@ -114,6 +114,13 @@ export function DataTable<T>({
                         canSort && 'cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 transition-colors',
                         col.className
                       )}
+                      tabIndex={canSort ? 0 : undefined}
+                      onKeyDown={canSort ? (event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          onSort(col.sortKey!);
+                        }
+                      } : undefined}
                       onClick={canSort ? () => onSort(col.sortKey!) : undefined}
                     >
                       <div

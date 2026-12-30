@@ -7,6 +7,9 @@ from app.core.dependencies import get_current_user, get_db, require_role
 from app.core.enums import UserRole
 from app.core.pagination import PaginatedResult
 from app.models.user import User
+from app.models.property import Property
+from app.models.rental import RentalUnit
+from sqlalchemy import select
 from app.schemas.property import (
     PropertyCreate,
     PropertyResponse,
@@ -18,6 +21,19 @@ from app.schemas.property import (
 from app.services.property_service import property_service
 
 router = APIRouter()
+
+
+@router.get("/unit-directory")
+async def unit_directory(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """Lease picker and occupancy totals without tenant contact data."""
+    query = select(
+        RentalUnit.id, RentalUnit.unit_number, RentalUnit.unit_type, RentalUnit.is_occupied,
+        Property.name.label("property_name"), Property.is_active,
+    ).join(Property, Property.id == RentalUnit.property_id).order_by(Property.name, RentalUnit.unit_number)
+    return [dict(row) for row in (await db.execute(query)).mappings()]
 
 
 @router.get("", response_model=PaginatedResult[PropertyResponse])

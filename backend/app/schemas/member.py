@@ -126,6 +126,7 @@ class MemberUpdate(BaseModel):
 class MemberExitRequest(BaseModel):
     """Payload to record an authorized member exit lifecycle event."""
 
+    settlement_amount: str | None = Field(default=None, pattern=r"^[0-9]{1,13}(?:[.][0-9]{1,2})?$")
     exit_date: date = Field(description="Official membership termination date")
     exit_reason: str = Field(min_length=1, description="Documented justification for exit")
     notes: str | None = Field(default=None, description="Additional administrative remarks")

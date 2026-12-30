@@ -1,4 +1,6 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { apiGet } from '../api/client';
+import { useLanguage } from '../context/LanguageContext';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { contributionsApi, membersApi } from '../api';
@@ -23,16 +25,7 @@ import {
   Alert,
   ContributionReceiptModal,
 } from '../components/ui';
-import {
-  Coins,
-  Plus,
-  CheckCircle,
-  RotateCcw,
-  Printer,
-  Table,
-  PlusCircle,
-  Trash2,
-} from 'lucide-react';
+import { Coins, Plus, CheckCircle, RotateCcw, Printer, Table, PlusCircle, Trash2 } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
 
 interface BatchRow {
@@ -49,11 +42,11 @@ interface BatchRow {
 }
 
 export const ContributionsPage: React.FC = () => {
+  const { language } = useLanguage();
   const { user } = useAuth();
   const { toast } = useToast();
   const isAdminOrTreasurer = user?.role === 'ADMIN' || user?.role === 'TREASURER';
-  const canVerify =
-    user?.role === 'ADMIN' || user?.role === 'OFFICER' || user?.role === 'TREASURER';
+  const canVerify = user?.role === 'ADMIN' || user?.role === 'OFFICER' || user?.role === 'TREASURER';
 
   const [activeTab, setActiveTab] = useState<'list' | 'batch'>('list');
 
@@ -66,20 +59,14 @@ export const ContributionsPage: React.FC = () => {
     pages: 1,
   });
 
-  const kpis = useMemo(() => {
-    const verified = contributionsData.items.filter((c) => c.status === 'VERIFIED');
-    const pending = contributionsData.items.filter((c) => c.status === 'RECORDED');
-    const totalVerifiedAmt = verified.reduce((sum, c) => sum + (parseFloat(c.total_amount) || 0), 0);
-    const totalSavingsPool = verified.reduce((sum, c) => sum + (parseFloat(c.member_amount) || 0), 0);
-    const totalOperatingDues = verified.reduce((sum, c) => sum + (parseFloat(c.operating_amount) || 0), 0);
-
-    return {
-      totalInflow: totalVerifiedAmt.toFixed(2),
-      savingsPool: totalSavingsPool.toFixed(2),
-      operatingDues: totalOperatingDues.toFixed(2),
-      pendingCount: pending.length,
-    };
-  }, [contributionsData.items]);
+  const [kpis, setKpis] = useState({
+    totalInflow: '0',
+    savingsPool: '0',
+    operatingDues: '0',
+    pendingCount: 0,
+  });
+  const [verify, setVerify] = useState<ContributionResponse>();
+  const [posting, setPosting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ContributionStatus | ''>('');
@@ -98,7 +85,7 @@ export const ContributionsPage: React.FC = () => {
     member_amount: '300.00',
     operating_amount: '50.00',
     bank_reference: '',
-    period_label: 'Current Month',
+    period_label: new Date().toLocaleDateString('sv-SE', { timeZone: 'Africa/Addis_Ababa' }).slice(0, 7),
     notes: '',
   });
 
@@ -122,27 +109,28 @@ export const ContributionsPage: React.FC = () => {
   useEffect(() => {
     async function fetchMembers() {
       try {
-        const res = await membersApi.listMembers({ per_page: 150 });
+        const res = await membersApi.directory();
         setMembers(res.items);
-        if (res.items.length > 0 && !singleData.member_id) {
-          setSingleData((prev) => ({ ...prev, member_id: res.items[0].id }));
-        }
-      } catch {
-        // Silently handled
+      } catch (e) {
+        toast.error(getErrorMessage(e));
       }
     }
     fetchMembers();
-  }, [singleData.member_id]);
+  }, [toast]);
 
   const loadContributions = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const res = await contributionsApi.listContributions({
-        page: currentPage,
-        per_page: 25,
-        status: statusFilter || undefined,
-      });
+      const [res, summary] = await Promise.all([
+        contributionsApi.listContributions({
+          page: currentPage,
+          per_page: 25,
+          status: statusFilter || undefined,
+        }),
+        apiGet<typeof kpis>('/contributions/summary'),
+      ]);
+      setKpis(summary);
       setContributionsData(res);
     } catch (err: unknown) {
       setError(getErrorMessage(err));
@@ -157,14 +145,18 @@ export const ContributionsPage: React.FC = () => {
 
   // Handle Verify Action
   const handleVerify = async (contributionId: string) => {
+    setPosting(true);
     try {
       await contributionsApi.verifyContribution(contributionId, {
         notes: 'Verified against bank slip',
       });
+      setVerify(undefined);
       toast.success('Contribution deposit verified and posted to double-entry general ledger.');
       loadContributions();
     } catch (err: unknown) {
       toast.error('Verification failed: ' + getErrorMessage(err));
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -175,6 +167,7 @@ export const ContributionsPage: React.FC = () => {
     setSingleError(null);
     try {
       const recorded = await contributionsApi.recordContribution(singleData);
+      setSingleData((prev) => ({ ...prev, member_id: '', bank_reference: '', notes: '' }));
       setIsSingleModalOpen(false);
       loadContributions();
       setSelectedContribution(recorded);
@@ -207,37 +200,22 @@ export const ContributionsPage: React.FC = () => {
     }
   };
 
-  // Initialize Batch Rows
-  const initBatchGrid = () => {
-    const today = new Date().toISOString().split('T')[0];
-    const initial = members.slice(0, 10).map((m, idx) => ({
-      member_id: m.id,
-      member_number: m.member_number,
-      member_name: m.full_name,
-      contribution_date: today,
-      member_amount: '300.00',
-      operating_amount: '50.00',
-      bank_reference: `CBE-DEP-${String(idx + 1).padStart(3, '0')}`,
-      period_label: 'Current Month',
-      status: 'PENDING' as const,
-    }));
-    setBatchRows(initial);
-  };
-
   const addBatchRow = () => {
     const today = new Date().toISOString().split('T')[0];
-    const firstMember = members[0];
+
     setBatchRows([
       ...batchRows,
       {
-        member_id: firstMember ? firstMember.id : '',
-        member_number: firstMember ? firstMember.member_number : '',
-        member_name: firstMember ? firstMember.full_name : '',
+        member_id: '',
+        member_number: '',
+        member_name: '',
         contribution_date: today,
         member_amount: '300.00',
         operating_amount: '50.00',
-        bank_reference: `CBE-DEP-${String(batchRows.length + 1).padStart(3, '0')}`,
-        period_label: 'Current Month',
+        bank_reference: '',
+        period_label: new Date()
+          .toLocaleDateString('sv-SE', { timeZone: 'Africa/Addis_Ababa' })
+          .slice(0, 7),
         status: 'PENDING',
       },
     ]);
@@ -249,15 +227,29 @@ export const ContributionsPage: React.FC = () => {
 
   const applyDefaultsToAll = () => {
     setBatchRows(
-      batchRows.map((r) => ({
-        ...r,
-        member_amount: '300.00',
-        operating_amount: '50.00',
-      }))
+      batchRows.map((r) =>
+        r.status === 'SUCCESS'
+          ? r
+          : {
+              ...r,
+              member_amount: '300.00',
+              operating_amount: '50.00',
+            },
+      ),
     );
   };
 
   const submitBatchGrid = async () => {
+    const pending = batchRows.filter((r) => r.status !== 'SUCCESS');
+    if (!pending.length) return;
+    if (pending.some((r) => !r.member_id || !r.bank_reference.trim() || !r.contribution_date)) {
+      setBatchSummary('Choose a member, date and bank reference for each row. Nothing was submitted.');
+      return;
+    }
+    if (new Set(pending.map((r) => r.bank_reference.trim().toUpperCase())).size !== pending.length) {
+      setBatchSummary('Bank references must be distinct within the batch. Nothing was submitted.');
+      return;
+    }
     setBatchSubmitting(true);
     setBatchSummary(null);
     let successCount = 0;
@@ -275,7 +267,7 @@ export const ContributionsPage: React.FC = () => {
           contribution_date: row.contribution_date,
           member_amount: row.member_amount,
           operating_amount: row.operating_amount,
-          bank_reference: row.bank_reference,
+          bank_reference: row.bank_reference.trim(),
           period_label: row.period_label,
         });
         row.status = 'SUCCESS';
@@ -379,7 +371,7 @@ export const ContributionsPage: React.FC = () => {
               variant="success"
               className="px-2 py-1 text-xs gap-1"
               title="Verify & Post to GL"
-              onClick={() => handleVerify(c.id)}
+              onClick={() => setVerify(c)}
             >
               <CheckCircle className="h-3.5 w-3.5" />
               Verify
@@ -413,10 +405,12 @@ export const ContributionsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
             <Coins className="h-6 w-6 text-emerald-600" />
-            Member Contributions & Monthly Dues
+            {language === 'am' ? 'መዋጮዎች' : 'Contributions'}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Standard monthly collection: ETB 300.00 Savings (GL 2010) / ETB 50.00 Operating Fee (GL 4010)
+            {language === 'am'
+              ? 'ወርሃዊ መዋጮን ይመዝግቡ፣ የባንክ ደረሰኞችን ያረጋግጡ።'
+              : 'Record monthly dues and verify deposits against bank slips.'}
           </p>
         </div>
 
@@ -436,7 +430,7 @@ export const ContributionsPage: React.FC = () => {
             <button
               onClick={() => {
                 setActiveTab('batch');
-                if (batchRows.length === 0) initBatchGrid();
+                if (batchRows.length === 0) addBatchRow();
               }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                 activeTab === 'batch'
@@ -449,11 +443,7 @@ export const ContributionsPage: React.FC = () => {
             </button>
           </div>
 
-          <Button
-            variant="primary"
-            onClick={() => setIsSingleModalOpen(true)}
-            className="gap-2"
-          >
+          <Button variant="primary" onClick={() => setIsSingleModalOpen(true)} className="gap-2">
             <Plus className="h-4 w-4" />
             Single Contribution
           </Button>
@@ -463,7 +453,7 @@ export const ContributionsPage: React.FC = () => {
       {error && <Alert variant="error">{error}</Alert>}
 
       {/* Institutional KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title="Verified Inflow Total"
           value={`ETB ${parseFloat(kpis.totalInflow).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
@@ -492,7 +482,6 @@ export const ContributionsPage: React.FC = () => {
           variant="warning"
           subtitle="Bank deposit slip cross-checks"
         />
-
       </div>
 
       {/* ================================================================= */}
@@ -505,7 +494,7 @@ export const ContributionsPage: React.FC = () => {
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider mr-2">
               Filter Status:
             </span>
-            {(['', 'RECORDED', 'VERIFIED', 'REVERSED', 'DISPUTED'] as const).map((st) => (
+            {(['', 'RECORDED', 'VERIFIED', 'DISPUTED'] as const).map((st) => (
               <button
                 key={st || 'all'}
                 onClick={() => {
@@ -545,15 +534,14 @@ export const ContributionsPage: React.FC = () => {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-50 p-4 rounded-xl border border-emerald-200">
             <div>
-              <h3 className="font-bold text-sm text-emerald-950">
-                Monthly Batch Dues Collection Grid (~150 Members)
-              </h3>
+              <h3 className="font-bold text-sm text-emerald-950">Batch contributions</h3>
               <p className="text-xs text-emerald-800 mt-0.5">
-                Pre-fills ETB 300.00 member savings & ETB 50.00 operating fee defaults per cooperative bylaws.
+                Check each bank slip. Successful rows are recorded for verification and skipped on retry.
               </p>
             </div>
             <div className="flex items-center gap-2">
               <Button
+                disabled={batchSubmitting}
                 variant="outline"
                 size="sm"
                 onClick={applyDefaultsToAll}
@@ -564,6 +552,7 @@ export const ContributionsPage: React.FC = () => {
               <Button
                 variant="outline"
                 size="sm"
+                disabled={batchSubmitting}
                 onClick={addBatchRow}
                 className="gap-1 bg-white"
               >
@@ -573,11 +562,12 @@ export const ContributionsPage: React.FC = () => {
               <Button
                 variant="primary"
                 size="sm"
+                disabled={!batchRows.some((row) => row.status !== 'SUCCESS')}
                 onClick={submitBatchGrid}
                 isLoading={batchSubmitting}
                 className="gap-1"
               >
-                Submit Batch to Ledger
+                Record for review
               </Button>
             </div>
           </div>
@@ -605,14 +595,25 @@ export const ContributionsPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-gray-100 font-mono">
                 {batchRows.map((row, idx) => {
-                  const total = (parseFloat(row.member_amount || '0') + parseFloat(row.operating_amount || '0')).toFixed(2);
+                  const total = (
+                    parseFloat(row.member_amount || '0') + parseFloat(row.operating_amount || '0')
+                  ).toFixed(2);
                   return (
-                    <tr key={idx} className={row.status === 'ERROR' ? 'bg-rose-50/50' : row.status === 'SUCCESS' ? 'bg-emerald-50/40' : ''}>
+                    <tr
+                      key={idx}
+                      className={
+                        row.status === 'ERROR'
+                          ? 'bg-rose-50/50'
+                          : row.status === 'SUCCESS'
+                            ? 'bg-emerald-50/40'
+                            : ''
+                      }
+                    >
                       <td className="px-3 py-2 text-gray-400 font-sans">{idx + 1}</td>
                       <td className="px-3 py-2 font-sans">
                         <select
                           value={row.member_id}
-                          disabled={row.status === 'SUCCESS'}
+                          disabled={batchSubmitting || row.status === 'SUCCESS'}
                           onChange={(e) => {
                             const selected = members.find((m) => m.id === e.target.value);
                             const updated = [...batchRows];
@@ -623,6 +624,7 @@ export const ContributionsPage: React.FC = () => {
                           }}
                           className="w-full rounded border border-gray-300 px-2 py-1 text-xs focus:border-emerald-500"
                         >
+                          <option value="">Select member</option>
                           {members.map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.member_number} - {m.full_name}
@@ -634,7 +636,7 @@ export const ContributionsPage: React.FC = () => {
                         <input
                           type="date"
                           value={row.contribution_date}
-                          disabled={row.status === 'SUCCESS'}
+                          disabled={batchSubmitting || row.status === 'SUCCESS'}
                           onChange={(e) => {
                             const updated = [...batchRows];
                             updated[idx].contribution_date = e.target.value;
@@ -647,7 +649,7 @@ export const ContributionsPage: React.FC = () => {
                         <input
                           type="text"
                           value={row.member_amount}
-                          disabled={row.status === 'SUCCESS'}
+                          disabled={batchSubmitting || row.status === 'SUCCESS'}
                           onChange={(e) => {
                             const updated = [...batchRows];
                             updated[idx].member_amount = e.target.value;
@@ -660,7 +662,7 @@ export const ContributionsPage: React.FC = () => {
                         <input
                           type="text"
                           value={row.operating_amount}
-                          disabled={row.status === 'SUCCESS'}
+                          disabled={batchSubmitting || row.status === 'SUCCESS'}
                           onChange={(e) => {
                             const updated = [...batchRows];
                             updated[idx].operating_amount = e.target.value;
@@ -676,7 +678,7 @@ export const ContributionsPage: React.FC = () => {
                         <input
                           type="text"
                           value={row.bank_reference}
-                          disabled={row.status === 'SUCCESS'}
+                          disabled={batchSubmitting || row.status === 'SUCCESS'}
                           onChange={(e) => {
                             const updated = [...batchRows];
                             updated[idx].bank_reference = e.target.value;
@@ -692,7 +694,10 @@ export const ContributionsPage: React.FC = () => {
                             <CheckCircle className="h-3 w-3" /> Recorded
                           </span>
                         ) : row.status === 'ERROR' ? (
-                          <span className="text-rose-600 font-semibold text-[10px]" title={row.errorMessage}>
+                          <span
+                            className="text-rose-600 font-semibold text-[10px]"
+                            title={row.errorMessage}
+                          >
                             Error: {row.errorMessage?.substring(0, 15)}...
                           </span>
                         ) : (
@@ -703,7 +708,7 @@ export const ContributionsPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => removeBatchRow(idx)}
-                          disabled={row.status === 'SUCCESS'}
+                          disabled={batchSubmitting || row.status === 'SUCCESS'}
                           className="text-gray-400 hover:text-rose-600 disabled:opacity-20"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -725,7 +730,11 @@ export const ContributionsPage: React.FC = () => {
         title="Record Single Member Contribution"
         maxWidth="lg"
       >
-        {singleError && <Alert variant="error" className="mb-4">{singleError}</Alert>}
+        {singleError && (
+          <Alert variant="error" className="mb-4">
+            {singleError}
+          </Alert>
+        )}
 
         <form onSubmit={handleSingleSubmit} className="space-y-4">
           <FormField label="Cooperative Member" required>
@@ -735,6 +744,7 @@ export const ContributionsPage: React.FC = () => {
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               required
             >
+              <option value="">Select member</option>
               {members.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.member_number} - {m.full_name} ({m.phone})
@@ -792,16 +802,16 @@ export const ContributionsPage: React.FC = () => {
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between text-xs">
             <span className="font-semibold text-gray-700 uppercase">Total Deposit Amount:</span>
             <span className="font-mono text-base font-bold text-emerald-800">
-              ETB {(parseFloat(String(singleData.member_amount || 0)) + parseFloat(String(singleData.operating_amount || 0))).toFixed(2)}
+              ETB{' '}
+              {(
+                parseFloat(String(singleData.member_amount || 0)) +
+                parseFloat(String(singleData.operating_amount || 0))
+              ).toFixed(2)}
             </span>
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsSingleModalOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setIsSingleModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={singleSubmitting}>
@@ -818,14 +828,18 @@ export const ContributionsPage: React.FC = () => {
         title="Execute Symmetrical Contribution Reversal"
         maxWidth="md"
       >
-        {reversalError && <Alert variant="error" className="mb-4">{reversalError}</Alert>}
+        {reversalError && (
+          <Alert variant="error" className="mb-4">
+            {reversalError}
+          </Alert>
+        )}
 
         <form onSubmit={handleReversalSubmit} className="space-y-4">
           <p className="text-xs text-gray-600">
             You are reversing verified contribution{' '}
             <strong className="font-mono">{reversalTarget?.bank_reference}</strong> for member{' '}
-            <strong>{reversalTarget?.member_name}</strong>. A symmetrical balancing journal entry
-            will restore equilibrium to the General Ledger.
+            <strong>{reversalTarget?.member_name}</strong>. A symmetrical balancing journal entry will
+            restore equilibrium to the General Ledger.
           </p>
 
           <FormField label="Reversal Reason / Documented Audit Justification" required>
@@ -840,11 +854,7 @@ export const ContributionsPage: React.FC = () => {
           </FormField>
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setReversalModalOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setReversalModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="danger" isLoading={reversalLoading}>
@@ -860,6 +870,40 @@ export const ContributionsPage: React.FC = () => {
         onClose={() => setReceiptModalOpen(false)}
         contribution={selectedContribution}
       />
+      <Modal
+        isOpen={!!verify}
+        title="Verify bank deposit"
+        onClose={() => {
+          if (!posting) setVerify(undefined);
+        }}
+      >
+        {verify && (
+          <form
+            className="work-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleVerify(verify.id);
+            }}
+          >
+            <strong>
+              {verify.bank_reference} · ETB {verify.total_amount}
+            </strong>
+            <p>
+              {verify.contribution_date} · Savings {verify.member_amount} · Operating{' '}
+              {verify.operating_amount}
+            </p>
+            <label>
+              <span>
+                <input type="checkbox" required /> I checked this deposit and its allocation against the
+                bank slip.
+              </span>
+            </label>
+            <Button type="submit" isLoading={posting}>
+              Verify and post
+            </Button>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

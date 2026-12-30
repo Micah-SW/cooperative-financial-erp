@@ -14,7 +14,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import synonym, Mapped, mapped_column, relationship
 
 from app.models.base import CoopBase
 
@@ -26,6 +26,8 @@ class DocumentVault(CoopBase):
     """Encrypted document vault record storing metadata and storage path."""
 
     __tablename__ = "document_vault"
+    # This table records creation as uploaded_at in the original migration.
+    created_at = synonym("uploaded_at")
     __table_args__ = (
         CheckConstraint("file_size_bytes > 0", name="ck_document_vault_size"),
         CheckConstraint(

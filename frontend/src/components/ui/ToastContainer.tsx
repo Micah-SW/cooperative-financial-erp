@@ -12,7 +12,7 @@ export const ToastContainer: React.FC = () => {
       role="region"
       aria-label="Notification Toasts"
       aria-live="polite"
-      className="fixed bottom-4 right-4 sm:top-4 sm:bottom-auto z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3"
+      className="fixed bottom-4 right-4 sm:top-4 sm:bottom-auto z-[70] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3"
     >
       {toasts.map((toast) => (
         <ToastCard key={toast.id} toast={toast} onDismiss={() => dismissToast(toast.id)} />

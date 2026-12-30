@@ -13,7 +13,7 @@ import io
 import re
 import uuid
 from datetime import UTC, date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +36,71 @@ from app.schemas.capability_expansion import (
 class BankMatchingService:
     """Service for bank statement ingestion and heuristic candidate reconciliation."""
 
+    async def preview(self, db: AsyncSession, content: bytes) -> list[dict]:
+        """Validate all rows with the same rules used at commit. No writes."""
+        if len(content) > 2_000_000:
+            raise ValidationError("Upload a UTF-8 CSV smaller than 2 MB.")
+        try:
+            reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig")), strict=True)
+            headers = [key.strip().lower() for key in reader.fieldnames or []]
+            if not headers or len(headers) != len(set(headers)):
+                raise ValidationError("A unique CSV header row is required.")
+            aliases = {
+                "date": ("date", "transaction_date", "statement_date"),
+                "reference": ("reference", "ref", "bank_reference"),
+                "amount": ("amount", "credit", "deposit"),
+                "narrative": ("narrative", "description"), "balance": ("balance",),
+            }
+            columns = {}
+            for field, names in aliases.items():
+                matches = [key for key in headers if key in names]
+                if len(matches) > 1 or (not matches and field in ("date", "reference", "amount")):
+                    raise ValidationError(f"Expected one {field} column.")
+                columns[field] = matches[0] if matches else None
+            rows = []
+            seen = set()
+            for raw in reader:
+                if len(rows) >= 2000 or None in raw or None in raw.values():
+                    raise ValidationError("Use at most 2,000 rows with consistent column counts.")
+                values = {key.strip().lower(): value.strip() for key, value in raw.items()}
+                row = {key: values.get(column, "") for key, column in columns.items()}
+                errors = []
+                try:
+                    if date.fromisoformat(row["date"]).isoformat() != row["date"]:
+                        raise ValueError
+                except ValueError:
+                    errors.append("Use YYYY-MM-DD")
+                ref = row["reference"]
+                if not ref or len(ref) > 100:
+                    errors.append("Reference required (max 100)")
+                elif ref in seen:
+                    errors.append("Duplicate reference")
+                seen.add(ref)
+                for key in ("amount", "balance"):
+                    value = row[key]
+                    if key == "balance" and not value:
+                        continue
+                    number = value.replace(",", "")
+                    if (not re.fullmatch(r"-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:[.][0-9]{1,2})?", value)
+                            or len(number.split(".")[0].lstrip("-")) > 13):
+                        errors.append(f"Invalid {key}")
+                    elif key == "amount" and Decimal(number) <= 0:
+                        errors.append("Only positive credits are accepted")
+                    else:
+                        row[key] = number
+                rows.append({**row, "errors": errors})
+        except (UnicodeError, csv.Error) as exc:
+            raise ValidationError("Check UTF-8 encoding, delimiters and quotes.") from exc
+        if not rows:
+            raise ValidationError("The CSV has no transaction rows.")
+        existing = set((await db.scalars(select(BankStatementLine.bank_reference).where(
+            BankStatementLine.bank_reference.in_(seen)
+        ))).all())
+        for row in rows:
+            if row["reference"] in existing:
+                row["errors"].append("Reference already imported")
+        return rows
+
     async def create_statement_batch(
         self,
         db: AsyncSession,
@@ -49,7 +114,7 @@ class BankMatchingService:
         # Validate bank account
         acc_stmt = select(BankAccount).where(BankAccount.id == bank_account_id)
         bank_acc = (await db.execute(acc_stmt)).scalar_one_or_none()
-        if not bank_acc:
+        if not bank_acc or not bank_acc.is_active:
             raise NotFoundException("Bank account not found.")
 
         # Compute SHA-256 hash to prevent duplicate uploads
@@ -61,65 +126,19 @@ class BankMatchingService:
         if (await db.execute(dup_stmt)).scalar_one_or_none():
             raise ValidationError("This bank statement file has already been uploaded.")
 
-        # Parse CSV lines
-        text_stream = io.StringIO(content.decode("utf-8-sig", errors="replace"))
-        reader = csv.DictReader(text_stream)
-
-        # Expected headers: date, reference, narrative, amount (or deposit/credit), balance
-        lines_data: list[dict] = []
-        min_date: date | None = None
-        max_date: date | None = None
-        opening_bal = Decimal("0.00")
-        closing_bal = Decimal("0.00")
-
-        for row in reader:
-            # Normalize keys to lower
-            row_norm = {k.strip().lower(): v.strip() for k, v in row.items() if k}
-            date_str = row_norm.get("date") or row_norm.get("statement_date") or row_norm.get("transaction_date")
-            ref_str = row_norm.get("reference") or row_norm.get("bank_reference") or row_norm.get("ref") or f"REF-{uuid.uuid4().hex[:8]}"
-            narrative = row_norm.get("narrative") or row_norm.get("description") or ""
-
-            amt_val = (
-                row_norm.get("amount")
-                or row_norm.get("credit")
-                or row_norm.get("deposit")
-                or "0.00"
-            )
-            try:
-                amt = Decimal(amt_val.replace(",", ""))
-            except (ValueError, TypeError, InvalidOperation):
-                amt = Decimal("0.00")
-
-            if amt <= Decimal("0.00"):
-                continue  # Only ingest credit inflows for member/rental matching
-
-            line_date = date.fromisoformat(date_str) if date_str else date.today()
-            if min_date is None or line_date < min_date:
-                min_date = line_date
-            if max_date is None or line_date > max_date:
-                max_date = line_date
-
-            bal_val = row_norm.get("balance")
-            if bal_val:
-                try:
-                    cur_bal = Decimal(bal_val.replace(",", ""))
-                    if not lines_data:
-                        opening_bal = cur_bal - amt
-                    closing_bal = cur_bal
-                except (ValueError, TypeError, InvalidOperation):
-                    closing_bal = None
-
-            lines_data.append(
-                {
-                    "date": line_date,
-                    "ref": ref_str,
-                    "narrative": narrative,
-                    "amount": amt,
-                }
-            )
-
-        if not lines_data:
-            raise ValidationError("No positive inflow transactions found in statement file.")
+        rows = await self.preview(db, content)
+        lines_data = []
+        for index, row in enumerate(rows, start=2):
+            if row["errors"]:
+                raise ValidationError(f"Row {index}: " + ", ".join(row["errors"]))
+            lines_data.append({
+                "date": date.fromisoformat(row["date"]), "amount": Decimal(row["amount"]),
+                "ref": row["reference"], "narrative": row["narrative"],
+            })
+        min_date = min(item["date"] for item in lines_data)
+        max_date = max(item["date"] for item in lines_data)
+        opening_bal = Decimal(rows[0]["balance"]) - lines_data[0]["amount"] if rows[0]["balance"] else Decimal("0")
+        closing_bal = Decimal(rows[-1]["balance"] or "0")
 
         batch_id = uuid.uuid4()
         now = datetime.now(UTC)
@@ -141,25 +160,16 @@ class BankMatchingService:
             created_at=now,
         )
         db.add(batch)
+        await db.flush()
 
         for ld in lines_data:
-            # Check unique bank_reference on bank_statement_lines
-            unique_ref = ld["ref"]
-            exist_line = (
-                await db.execute(
-                    select(BankStatementLine).where(BankStatementLine.bank_reference == unique_ref)
-                )
-            ).scalar_one_or_none()
-            if exist_line:
-                unique_ref = f"{unique_ref}-{uuid.uuid4().hex[:6]}"
-
             line = BankStatementLine(
                 id=uuid.uuid4(),
                 bank_account_id=bank_account_id,
                 batch_id=batch_id,
                 statement_date=ld["date"],
                 amount=ld["amount"],
-                bank_reference=unique_ref,
+                bank_reference=ld["ref"],
                 narrative=ld["narrative"],
                 status="UNRECONCILED",
                 created_by=uploaded_by,
@@ -195,27 +205,24 @@ class BankMatchingService:
         members_stmt = select(Member).where(Member.status == "ACTIVE")
         active_members = (await db.execute(members_stmt)).scalars().all()
 
-        suggestions: list[StatementMatchSuggestionResponse] = []
+        references = {line.bank_reference.strip().upper() for line in lines}
+        candidates = {}
+        for query in (
+            select(Contribution).options(selectinload(Contribution.member)).where(
+                func.upper(Contribution.bank_reference).in_(references), Contribution.status != "DISPUTED"),
+            select(RentalIncome).where(func.upper(RentalIncome.bank_reference).in_(references)),
+        ):
+            for record in await db.scalars(query):
+                key = record.bank_reference.strip().upper()
+                candidates[key] = record if key not in candidates else None
 
+        suggestions: list[StatementMatchSuggestionResponse] = []
         for line in lines:
             confidence = Decimal("0.00")
-            rule = None
-            suggested_type = None
-            suggested_id = None
-            suggested_label = None
-
-            ref_norm = (line.bank_reference or "").strip().upper()
+            rule = suggested_type = suggested_id = suggested_label = None
             narr_norm = (line.narrative or "").strip().upper()
-
-            # --- Tier 1: Exact Reference Match ---
-            contrib_match = (
-                await db.execute(
-                    select(Contribution)
-                    .options(selectinload(Contribution.member))
-                    .where(func.upper(Contribution.bank_reference) == ref_norm)
-                )
-            ).scalar_one_or_none()
-
+            record = candidates.get(line.bank_reference.strip().upper())
+            contrib_match = record if isinstance(record, Contribution) and record.total_amount == line.amount else None
             if contrib_match:
                 confidence = Decimal("100.00")
                 rule = "TIER_1_EXACT_REFERENCE"
@@ -223,13 +230,7 @@ class BankMatchingService:
                 suggested_id = contrib_match.id
                 suggested_label = f"Contribution by {contrib_match.member.full_name} ({contrib_match.member.member_number})"
             else:
-                rent_match = (
-                    await db.execute(
-                        select(RentalIncome).where(
-                            func.upper(RentalIncome.bank_reference) == ref_norm
-                        )
-                    )
-                ).scalar_one_or_none()
+                rent_match = record if isinstance(record, RentalIncome) and record.amount == line.amount else None
                 if rent_match:
                     confidence = Decimal("100.00")
                     rule = "TIER_1_EXACT_REFERENCE"
@@ -334,11 +335,17 @@ class BankMatchingService:
             raise ValidationError("statement_line_id or line_id is required.")
         if not actual_splits:
             raise ValidationError("At least one split allocation is required.")
-        line_stmt = select(BankStatementLine).where(BankStatementLine.id == actual_line_id)
+        line_stmt = select(BankStatementLine).where(BankStatementLine.id == actual_line_id).with_for_update()
         line = (await db.execute(line_stmt)).scalar_one_or_none()
         if not line:
             raise NotFoundException("Statement line not found.")
 
+        if line.status != "UNRECONCILED":
+            raise ValidationError("Only an unreconciled line can be allocated.")
+        if len({item.split_index for item in actual_splits}) != len(actual_splits):
+            raise ValidationError("Split indices must be unique.")
+        if any(item.amount != item.amount.quantize(Decimal("0.01")) for item in actual_splits):
+            raise ValidationError("Each split must use at most two decimal places.")
         splits = actual_splits
         total_split = sum((s.amount for s in splits), Decimal("0.00"))
         if total_split != line.amount:
@@ -378,7 +385,7 @@ class BankMatchingService:
             user_id=user_id,
             action="UPDATE",
             entity_type="BankStatementSplit",
-            entity_id=statement_line_id,
+            entity_id=actual_line_id,
             new_values={"splits_count": len(created), "total_amount": f"{total_split:.2f}"},
         )
         return created

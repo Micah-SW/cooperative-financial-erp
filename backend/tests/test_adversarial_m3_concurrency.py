@@ -133,7 +133,7 @@ async def m3_stress_env():
             name="OPERATING",
             fund_type="OPERATING",
             description="General Operating Fund",
-            current_balance=Decimal("0.00"),
+            current_balance=Decimal("20000.00"),
             is_active=True,
         )
         f_mall = Fund(

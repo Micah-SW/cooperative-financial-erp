@@ -171,12 +171,15 @@ async def disburse_milestone(
 
 @router.get("/retentions", response_model=list[ContractorRetentionResponse])
 async def list_retentions(
+    contract_id: uuid.UUID | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
     current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.OFFICER, UserRole.TREASURER, UserRole.AUDITOR)),
     db: AsyncSession = Depends(get_db),
 ) -> list[ContractorRetentionResponse]:
     """List contractor retentions held or released."""
     stmt = select(ContractorRetention).order_by(ContractorRetention.release_due_date.asc())
+    if contract_id:
+        stmt = stmt.where(ContractorRetention.contract_id == contract_id)
     if status_filter:
         stmt = stmt.where(ContractorRetention.status == status_filter)
     retentions = (await db.execute(stmt)).scalars().all()

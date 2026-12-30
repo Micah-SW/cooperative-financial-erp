@@ -10,7 +10,7 @@ import uuid
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user, get_db, require_role
+from app.core.dependencies import get_db, require_role
 from app.core.enums import UserRole
 from app.models.user import User
 from app.schemas.capability_expansion import (
@@ -44,13 +44,14 @@ async def verify_receipt(
     db: AsyncSession = Depends(get_db),
 ) -> ReceiptVerifyResponse:
     """Verify cryptographic authenticity and integrity of a digital receipt (publicly auditable)."""
-    return await receipt_service.verify_digital_receipt(db, receipt_number)
+    result = await receipt_service.verify_digital_receipt(db, receipt_number)
+    return ReceiptVerifyResponse(is_valid=result.is_valid, receipt_number=result.receipt_number, status=result.status)
 
 
 @router.get("/{receipt_number}", response_model=ReceiptVerifyResponse)
 async def get_receipt(
     receipt_number: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.OFFICER, UserRole.CASHIER, UserRole.TREASURER, UserRole.AUDITOR)),
     db: AsyncSession = Depends(get_db),
 ) -> ReceiptVerifyResponse:
     """Retrieve verified receipt details."""

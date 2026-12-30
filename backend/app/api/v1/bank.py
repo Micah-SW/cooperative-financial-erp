@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user, get_db, require_role
+from app.core.dependencies import get_db, require_role
 from app.core.enums import UserRole
 from app.models.user import User
 from app.schemas.bank import (
@@ -67,7 +67,7 @@ async def reconcile_suspense(
 
 @router.get("/accounts", response_model=list[BankAccountResponse])
 async def list_bank_accounts(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.OFFICER, UserRole.TREASURER, UserRole.CASHIER, UserRole.AUDITOR)),
     db: AsyncSession = Depends(get_db),
 ) -> list[BankAccountResponse]:
     accounts = await bank_service.list_bank_accounts(db)

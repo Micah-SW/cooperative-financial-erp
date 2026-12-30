@@ -18,3 +18,5 @@ env/
 *.sqlite
 *.sqlite3
 tests/
+
+storage/

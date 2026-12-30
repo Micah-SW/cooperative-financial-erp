@@ -26,6 +26,7 @@ class MFAVerifyRequest(BaseModel):
 
 
 class MFARecoveryRequest(BaseModel):
+    password: str
     user_identifier: str
     recovery_code: str
 

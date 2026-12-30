@@ -101,7 +101,7 @@ export const FundDetailPage: React.FC = () => {
       </div>
 
       {/* Institutional KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title={language === 'am' ? 'የተረጋገጠ የሂሳብ ሚዛን' : 'Verified GL Balance'}
           value={formatMoney(fund.current_balance)}

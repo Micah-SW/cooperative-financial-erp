@@ -1,15 +1,11 @@
-version: "3.9"
-
 services:
   db:
     image: postgres:16-alpine
     container_name: coop_db
     environment:
       POSTGRES_USER: coop_user
-      POSTGRES_PASSWORD: coop_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Provide the database password}
       POSTGRES_DB: coop_erp
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks:
@@ -22,32 +18,54 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [backend_net]
+    environment:
+      ERP_MODE: initialize
+      RUNTIME_DB_PASSWORD: ${RUNTIME_DB_PASSWORD:?Provide a separate runtime password}
+      DATABASE_URL: postgresql+asyncpg://coop_user:${POSTGRES_PASSWORD:?Provide the database password}@db:5432/coop_erp
+      SECRET_KEY: ${SECRET_KEY:?Provide a random signing secret}
+      MFA_KEYS: ${MFA_KEYS:?Supply a Fernet key for authenticator enrollment}
+      COOP_VAULT_MASTER_KEY: ${COOP_VAULT_MASTER_KEY:?Provide the existing vault key or a new one for an empty vault}
+      ENVIRONMENT: production
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      DEBUG: "false"
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:80","http://localhost","http://127.0.0.1:3000","http://127.0.0.1:80"]'
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: coop_backend
     environment:
-      DATABASE_URL: postgresql+asyncpg://coop_user:coop_password@db:5432/coop_erp
-      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-secure-key-32chars}
-      DEBUG: "true"
+      DATABASE_URL: postgresql+asyncpg://coop_app:${RUNTIME_DB_PASSWORD:?Provide a separate runtime password}@db:5432/coop_erp
+      SECRET_KEY: ${SECRET_KEY:?Provide a random signing secret}
+      MFA_KEYS: ${MFA_KEYS:?Supply a Fernet key for authenticator enrollment}
+      COOP_VAULT_MASTER_KEY: ${COOP_VAULT_MASTER_KEY:?Provide the existing vault key or a new one for an empty vault}
+      ENVIRONMENT: production
+      ERP_MODE: serve
+      DEBUG: "false"
       CORS_ORIGINS: '["http://localhost:3000","http://localhost:80","http://localhost","http://127.0.0.1:3000","http://127.0.0.1:80"]'
-    ports:
-      - "8000:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - backend_net
       - frontend_net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 15s
     volumes:
-      - ./backend:/app
+      - ./backend/storage:/app/storage
     restart: unless-stopped
 
   frontend:
@@ -56,14 +74,14 @@ services:
       dockerfile: Dockerfile
     container_name: coop_frontend
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - frontend_net
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:80/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3

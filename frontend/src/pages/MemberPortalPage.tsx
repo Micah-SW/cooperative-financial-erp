@@ -7,7 +7,7 @@ import {
   Printer,
   Coins,
   History,
-  CheckCircle2,
+
   Edit3,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -51,7 +51,7 @@ export const MemberPortalPage: React.FC = () => {
     emergency_contact_name: '',
     emergency_contact_phone: '',
     emergency_contact_relationship: '',
-    payout_bank_name: 'Commercial Bank of Ethiopia',
+    payout_bank_name: '',
     payout_account_number: '',
     payout_account_holder: '',
   });
@@ -74,31 +74,15 @@ export const MemberPortalPage: React.FC = () => {
             emergency_contact_name: profileData.kyc.emergency_contact_name || '',
             emergency_contact_phone: profileData.kyc.emergency_contact_phone || '',
             emergency_contact_relationship: profileData.kyc.emergency_contact_relationship || '',
-            payout_bank_name: profileData.kyc.payout_bank_name || 'Commercial Bank of Ethiopia',
+            payout_bank_name: profileData.kyc.payout_bank_name || '',
             payout_account_number: profileData.kyc.payout_account_number || '',
             payout_account_holder: profileData.kyc.payout_account_holder || '',
           });
         }
       } else {
-        // Fallback profile if offline/mock
-        setProfile({
-          member_id: user?.id || 'm-1',
-          member_number: 'MEM-00142',
-          full_name: user?.full_name || 'Almaz Tadesse',
-          phone: '+251 91 123 4567',
-          email: user?.username ? `${user.username}@coop.et` : 'almaz@coop.et',
-          date_joined: '2023-09-12',
-          status: 'ACTIVE',
-          share_count: 12,
-          total_share_value: '60000.00',
-          total_contributions: '8400.00',
-          current_balance: '7200.00',
-        });
+        setProfile(null);
       }
-
-      if (passbookData) {
-        setPassbook(passbookData);
-      }
+      setPassbook(passbookData);
     } catch {
       toast.error(
         language === 'am' ? 'የአባላት መረጃን መጫን አልተቻለም' : 'Failed to load member portal records.'
@@ -194,13 +178,18 @@ export const MemberPortalPage: React.FC = () => {
       header: language === 'am' ? 'የማህተም ማረጋገጫ' : 'HMAC Seal',
       accessor: (item: PassbookEntry) => (
         <span className="font-mono text-[10px] text-slate-400 truncate max-w-[100px] block" title={item.verification_seal}>
-          {item.verification_seal ? `${item.verification_seal.slice(0, 8)}...` : 'SEALED'}
+          {item.verification_seal ? `${item.verification_seal.slice(0, 8)}...` : '—'}
         </span>
       ),
     },
   ];
 
 
+  if (loading) return <p role="status">{language === 'am' ? 'በመጫን ላይ…' : 'Loading member records…'}</p>;
+  if (!profile) return <div role="alert" className="space-y-4">
+    <p>{language === 'am' ? 'የአባልነት መረጃ አልተገኘም።' : 'Member profile unavailable. Ask your administrator to check the account link if this continues.'}</p>
+    <Button onClick={loadPortalData}>{language === 'am' ? 'እንደገና ይሞክሩ' : 'Try again'}</Button>
+  </div>;
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -208,10 +197,10 @@ export const MemberPortalPage: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2">
             <span className="px-2 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 rounded">
-              {profile?.member_number || 'MEM-SHAREHOLDER'}
+              {profile.member_number}
             </span>
-            <Badge variant="success" dot>
-              {profile?.status || 'ACTIVE'}
+            <Badge variant={profile.status === 'ACTIVE' ? 'success' : 'warning'} dot>
+              {profile.status}
             </Badge>
           </div>
           <h1 className="text-2xl font-serif font-bold text-slate-900 dark:text-white mt-1">
@@ -220,7 +209,7 @@ export const MemberPortalPage: React.FC = () => {
           <p className="text-sm text-slate-600 dark:text-slate-400">
             {language === 'am'
               ? 'የአክሲዮን ሰርተፍኬት፣ ወርሃዊ የመዋጮ ታሪክ እና የKYC መረጃ ራስ-አገልግሎት መድረክ'
-              : 'Institutional shareholder self-service portal: share certificates, passbook ledger, and KYC compliance.'}
+              : 'Review your holdings, passbook and identity details.'}
           </p>
         </div>
 
@@ -243,38 +232,34 @@ export const MemberPortalPage: React.FC = () => {
       </div>
 
       {/* 4 Core Financial KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
-          title={language === 'am' ? 'የአክሲዮን ካፒታል (12 አክሲዮኖች)' : 'Share Capital (12 Shares)'}
-          value={formatMoney(profile?.total_share_value || '60000.00')}
+          title={language === 'am' ? 'የአክሲዮን ካፒታል' : 'Share Capital'}
+          value={formatMoney(profile.total_share_value)}
           icon={Award}
           isLoading={loading}
           variant="primary"
-          subtitle={language === 'am' ? 'እያንዳንዳቸው በ5,000 ብር (GL 3010)' : 'Par value ETB 5,000 / share (GL 3010)'}
         />
         <KpiCard
           title={language === 'am' ? 'ተመላሽ የቁጠባ ፈንድ' : 'Refundable Savings Pool'}
-          value={formatMoney(profile?.current_balance || '7200.00')}
+          value={formatMoney(profile.current_balance)}
           icon={Wallet}
           isLoading={loading}
           variant="default"
-          subtitle={language === 'am' ? 'ወርሃዊ 300 ብር መዋጮ (GL 2010)' : 'Accrued ETB 300/mo (GL 2010)'}
         />
         <KpiCard
           title={language === 'am' ? 'ጠቅላላ የተከፈለ መዋጮ' : 'Total Accumulated Inflows'}
-          value={formatMoney(profile?.total_contributions || '8400.00')}
+          value={formatMoney(profile.total_contributions)}
           icon={Coins}
           isLoading={loading}
           variant="default"
-          subtitle={language === 'am' ? 'ቁጠባ (300) + የስራ ማስኬጃ (50)' : 'Equity (300) + Operating Dues (50)'}
         />
         <KpiCard
           title={language === 'am' ? 'የKYC ማረጋገጫ ሁኔታ' : 'KYC Verification Status'}
-          value={profile?.kyc?.verification_status || 'VERIFIED'}
+          value={profile.kyc?.verification_status || '—'}
           icon={ShieldCheck}
           isLoading={loading}
-          variant="success"
-          subtitle={language === 'am' ? 'የብሔራዊ መታወቂያ የተረጋገጠ' : 'Cooperative Proclamation 985 Compliant'}
+          variant={profile.kyc?.verification_status === 'VERIFIED' ? 'success' : 'warning'}
         />
       </div>
 
@@ -290,41 +275,37 @@ export const MemberPortalPage: React.FC = () => {
                 {language === 'am' ? 'የኢትዮጵያ ሴቶች የህብረት ሥራ ማህበር' : "Ethiopian Women's Multipurpose Cooperative ERP"}
               </span>
               <h2 className="text-xl font-serif font-bold text-white mt-1">
-                {language === 'am' ? 'የአባልነት አክሲዮን ሰርተፍኬት' : 'Official Shareholder Equity Certificate'}
+                {language === 'am' ? 'የአባልነት አክሲዮን' : 'Share holdings'}
               </h2>
             </div>
             <div className="text-right">
               <span className="text-xs font-mono text-emerald-200">
-                CERT-{profile?.member_number || '00142'}
+                {profile.member_number}
               </span>
               <p className="text-[11px] text-slate-300">
-                {language === 'am' ? 'የተሰጠበት ቀን' : 'Enrolled'}: {profile?.date_joined || '2023-09-12'}
+                {language === 'am' ? 'የተሰጠበት ቀን' : 'Enrolled'}: {profile.date_joined}
               </p>
             </div>
           </div>
 
           <div className="py-6 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
             <div>
-              <span className="text-slate-300 block">{language === 'am' ? 'ባለቤት' : 'Certified Owner'}</span>
+              <span className="text-slate-300 block">{language === 'am' ? 'ባለቤት' : 'Member'}</span>
               <span className="font-semibold text-white text-sm">
-                {profile?.full_name || 'Almaz Tadesse'}
+                {profile.full_name}
               </span>
             </div>
             <div>
               <span className="text-slate-300 block">{language === 'am' ? 'የአክሲዮን ብዛት' : 'Shares Allocated'}</span>
               <span className="font-bold text-emerald-300 text-sm font-tabular">
-                {profile?.share_count || 12} {language === 'am' ? 'አክሲዮኖች' : 'Common Shares'}
+                {profile.share_count} {language === 'am' ? 'አክሲዮኖች' : 'Common Shares'}
               </span>
             </div>
             <div>
               <span className="text-slate-300 block">{language === 'am' ? 'አጠቃላይ ዋጋ' : 'Total Equity Par Value'}</span>
               <span className="font-bold text-white text-sm font-tabular">
-                {formatMoney(profile?.total_share_value || '60000.00')}
+                {formatMoney(profile.total_share_value)}
               </span>
-            </div>
-            <div>
-              <span className="text-slate-300 block">{language === 'am' ? 'የአንድ አክሲዮን ዋጋ' : 'Statutory Unit Par'}</span>
-              <span className="font-mono text-slate-200">ETB 5,000.00 / share</span>
             </div>
             <div>
               <span className="text-slate-300 block">{language === 'am' ? 'የሒሳብ መዝገብ' : 'General Ledger Account'}</span>
@@ -332,19 +313,10 @@ export const MemberPortalPage: React.FC = () => {
             </div>
             <div>
               <span className="text-slate-300 block">{language === 'am' ? 'የአባልነት ሁኔታ' : 'Governance Standing'}</span>
-              <span className="text-emerald-300 font-semibold">100% In Good Standing</span>
+              <span className="text-emerald-300 font-semibold">{profile.status}</span>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-emerald-700/50 flex flex-col sm:flex-row justify-between items-center text-[11px] text-slate-300 gap-2">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              {language === 'am'
-                ? 'በህብረት ሥራ አዋጅ 985/2016 መሠረት የተረጋገጠ'
-                : 'Audited & cryptographically recorded pursuant to Ethiopian Cooperative Proclamation 985/2016.'}
-            </span>
-            <span className="font-mono text-slate-400">HMAC-SHA256 Fiduciary Seal</span>
-          </div>
         </div>
 
         {/* KYC Compliance Status Card */}
@@ -355,8 +327,8 @@ export const MemberPortalPage: React.FC = () => {
                 <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 {language === 'am' ? 'የአባል KYC መረጃ' : 'KYC Profile Verification'}
               </h3>
-              <Badge variant="success">
-                {profile?.kyc?.verification_status || 'VERIFIED'}
+              <Badge variant={profile.kyc?.verification_status === 'VERIFIED' ? 'success' : 'warning'}>
+                {profile.kyc?.verification_status || '—'}
               </Badge>
 
             </div>
@@ -365,31 +337,31 @@ export const MemberPortalPage: React.FC = () => {
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">{language === 'am' ? 'የመታወቂያ ዓይነት' : 'ID Document'}:</span>
                 <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {profile?.kyc?.id_type || 'NATIONAL_ID'}
+                  {profile.kyc?.id_type || '—'}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">{language === 'am' ? 'የመታወቂያ ቁጥር' : 'ID Number'}:</span>
                 <span className="font-mono text-slate-800 dark:text-slate-200">
-                  {profile?.kyc?.id_number || 'ET-NID-9823412'}
+                  {profile.kyc?.id_number || '—'}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">{language === 'am' ? 'የአደጋ ጊዜ ተጠሪ' : 'Emergency Contact'}:</span>
                 <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {profile?.kyc?.emergency_contact_name || 'Getachew Tadesse'}
+                  {profile.kyc?.emergency_contact_name || '—'}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">{language === 'am' ? 'ተጠሪ ስልክ' : 'Contact Phone'}:</span>
                 <span className="font-mono text-slate-800 dark:text-slate-200">
-                  {profile?.kyc?.emergency_contact_phone || '+251 92 345 6789'}
+                  {profile.kyc?.emergency_contact_phone || '—'}
                 </span>
               </div>
               <div className="flex justify-between py-1">
                 <span className="text-slate-500">{language === 'am' ? 'የክፍያ ባንክ ሂሳብ' : 'Disbursement Account'}:</span>
                 <span className="font-mono text-slate-800 dark:text-slate-200">
-                  {profile?.kyc?.payout_account_number || 'CBE: 1000293847291'}
+                  {profile.kyc?.payout_account_number || '—'}
                 </span>
               </div>
             </div>
@@ -430,12 +402,12 @@ export const MemberPortalPage: React.FC = () => {
           </Link>
         </div>
 
-        <DataTable
+        {!passbook ? <button className="p-5" onClick={loadPortalData}>Passbook unavailable · Retry</button> : <DataTable
           columns={passbookColumns}
           data={passbook?.entries || []}
           keyExtractor={(item) => String(item.entry_number)}
           isLoading={loading}
-        />
+        />}
 
       </div>
 

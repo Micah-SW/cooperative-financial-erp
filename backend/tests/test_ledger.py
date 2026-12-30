@@ -404,66 +404,53 @@ async def test_adv_m2_17_ubr3_rental_to_member_quarantine(
 # =============================================================================
 
 
-@pytest.mark.postgres
-@pytest.mark.asyncio
-async def test_adv_m2_02_pg_unbalanced_entry_deferred_trigger(pg_engine):
-    """ADV-M2-02: Direct SQL insert of unbalanced entry must fail commit via trigger."""
-    async with pg_engine.begin() as conn:
-        # Create an entry
-        entry_id = uuid.uuid4()
-        user_stmt = await conn.execute(text("SELECT id FROM coop.users WHERE role='ADMIN' LIMIT 1"))
-        user_row = user_stmt.fetchone()
-        if not user_row:
-            pytest.skip("No admin user in postgres test database")
-        u_id = user_row[0]
+async def _pg_journal(session, credit):
+    """Create a transaction-local fixture without relying on seeded accounts or users."""
+    from app.models.ledger import Account, JournalEntry, JournalLine
 
-        acc_stmt = await conn.execute(text("SELECT id FROM coop.accounts WHERE code='1010'"))
-        acc_1010 = acc_stmt.scalar_one()
-        acc_stmt = await conn.execute(text("SELECT id FROM coop.accounts WHERE code='3010'"))
-        acc_3010 = acc_stmt.scalar_one()
-
-        await conn.execute(
-            text("""
-                INSERT INTO coop.journal_entries (id, entry_date, posted_at, source_type, entry_type, description, idempotency_key, payload_hash, created_by)
-                VALUES (:id, CURRENT_DATE, NOW(), 'TEST', 'STANDARD', 'Unbalanced SQL entry', :idem, 'hash123', :uid)
-            """),
-            {"id": entry_id, "idem": str(uuid.uuid4()), "uid": u_id},
-        )
-        # Insert unbalanced lines: debit 100, credit 90
-        await conn.execute(
-            text("""
-                INSERT INTO coop.journal_entry_lines (id, journal_entry_id, line_no, account_id, debit_amount, credit_amount)
-                VALUES (gen_random_uuid(), :entry_id, 1, :acc, 100.00, 0.00)
-            """),
-            {"entry_id": entry_id, "acc": acc_1010},
-        )
-        await conn.execute(
-            text("""
-                INSERT INTO coop.journal_entry_lines (id, journal_entry_id, line_no, account_id, debit_amount, credit_amount)
-                VALUES (gen_random_uuid(), :entry_id, 2, :acc, 0.00, 90.00)
-            """),
-            {"entry_id": entry_id, "acc": acc_3010},
-        )
-
-        # Trigger fires at commit: expect exception
-        with pytest.raises(Exception, match="is unbalanced|check_violation"):
-            # Exiting the block triggers commit
-            pass
+    key = uuid.uuid4().hex[:12]
+    actor = User(username=key, email=f"{key}@example.org", full_name="Ledger test",
+                 role="ADMIN", is_active=False, hashed_password="disabled")
+    debit_account = Account(code=f"D{key}", name="Debit", account_type="ASSET", normal_balance="DEBIT")
+    credit_account = Account(code=f"C{key}", name="Credit", account_type="EQUITY", normal_balance="CREDIT")
+    session.add_all([actor, debit_account, credit_account])
+    await session.flush()
+    entry = JournalEntry(
+        entry_date=date.today(), source_type="TEST", entry_type="STANDARD", description="Test",
+        idempotency_key=key, payload_hash="0" * 64, created_by=actor.id,
+    )
+    session.add(entry)
+    await session.flush()
+    session.add_all([
+        JournalLine(journal_entry_id=entry.id, line_no=1, account_id=debit_account.id,
+                    debit_amount=Decimal("100"), credit_amount=Decimal("0")),
+        JournalLine(journal_entry_id=entry.id, line_no=2, account_id=credit_account.id,
+                    debit_amount=Decimal("0"), credit_amount=Decimal(credit)),
+    ])
+    await session.flush()
+    return entry.id
 
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-async def test_adv_m2_07_08_09_pg_immutability_triggers(pg_engine):
-    """ADV-M2-07, 08, 09: Direct UPDATE, DELETE, TRUNCATE on journal_entries must be rejected."""
-    async with pg_engine.begin() as conn:
-        with pytest.raises(Exception, match="Immutability violation.*cannot be updated or deleted"):
-            await conn.execute(text("UPDATE coop.journal_entries SET description = 'tampered'"))
+async def test_adv_m2_02_pg_unbalanced_entry_deferred_trigger(pg_session):
+    await _pg_journal(pg_session, "90")
+    with pytest.raises(Exception, match="is unbalanced"):
+        await pg_session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
 
-        with pytest.raises(Exception, match="Immutability violation.*cannot be updated or deleted"):
-            await conn.execute(text("DELETE FROM coop.journal_entries"))
 
-        with pytest.raises(Exception, match="Immutability violation.*cannot be truncated"):
-            await conn.execute(text("TRUNCATE coop.journal_entries"))
+@pytest.mark.postgres
+@pytest.mark.asyncio
+async def test_adv_m2_07_08_09_pg_immutability_triggers(pg_session):
+    entry_id = await _pg_journal(pg_session, "100")
+    await pg_session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+    for operation in ["UPDATE coop.journal_entries SET description = 'changed'", "DELETE FROM coop.journal_entries"]:
+        with pytest.raises(Exception, match="Immutability violation.*cannot be updated or deleted"):
+            async with pg_session.begin_nested():
+                await pg_session.execute(text(operation + " WHERE id = :id"), {"id": entry_id})
+    with pytest.raises(Exception, match="Immutability violation.*cannot be truncated"):
+        async with pg_session.begin_nested():
+            await pg_session.execute(text("TRUNCATE coop.journal_entries CASCADE"))
 
 
 # =============================================================================

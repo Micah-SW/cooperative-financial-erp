@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Cooperative Financial Management ERP — Automated PostgreSQL Backup
-# 3-2-1-1-0 Backup Principle & Encrypted Archive Management
+# Backup Principle & Encrypted Archive Management
 # Filename: scripts/backup_db.sh
 # ==============================================================================
 set -euo pipefail
+umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 DAILY_DIR="${BACKUP_DIR}/daily"
@@ -19,14 +20,23 @@ RETENTION_DAYS="${RETENTION_DAYS:-30}"
 ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-}"
 ENCRYPTION_KEY_FILE="${BACKUP_ENCRYPTION_KEY_FILE:-}"
 
+if [ -z "$ENCRYPTION_KEY" ] && [ -n "$ENCRYPTION_KEY_FILE" ] && [ -f "$ENCRYPTION_KEY_FILE" ]; then
+  ENCRYPTION_KEY=$(cat "$ENCRYPTION_KEY_FILE" | tr -d '\r\n')
+fi
+
+if [[ -z "$ENCRYPTION_KEY" && ( -n "$ENCRYPTION_KEY_FILE" || "${ALLOW_PLAINTEXT_BACKUP:-0}" != 1 ) ]]; then
+  echo "Backup encryption key required" >&2
+  exit 1
+fi
 mkdir -p "$DAILY_DIR" "$WAL_DIR" "$CHECKPOINT_DIR"
 
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-BASE_FILENAME="coop_erp_backup_${TIMESTAMP}"
+BASE_FILENAME="coop_erp_backup_${TIMESTAMP}_$$"
 GZIP_FILE="${DAILY_DIR}/${BASE_FILENAME}.sql.gz"
 FINAL_FILE="$GZIP_FILE"
+trap 'rm -f -- "$GZIP_FILE"' EXIT
 
-echo "=== [$(date --iso-8601=seconds)] Starting 3-2-1-1-0 Database Backup ==="
+echo "=== [$(date --iso-8601=seconds)] Starting Database Backup ==="
 echo "Target: ${PGUSER}@${PGHOST}:${PGPORT}/${PGDATABASE}"
 echo "Destination: ${DAILY_DIR}"
 
@@ -43,14 +53,10 @@ pg_dump \
   | gzip -9 > "$GZIP_FILE"
 
 # Optional AES-256 Archive Encryption
-if [ -z "$ENCRYPTION_KEY" ] && [ -n "$ENCRYPTION_KEY_FILE" ] && [ -f "$ENCRYPTION_KEY_FILE" ]; then
-  ENCRYPTION_KEY=$(cat "$ENCRYPTION_KEY_FILE" | tr -d '\r\n')
-fi
-
 if [ -n "$ENCRYPTION_KEY" ]; then
   echo "Applying AES-256 Archive Encryption..."
   ENC_FILE="${GZIP_FILE}.enc"
-  openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -in "$GZIP_FILE" -out "$ENC_FILE" -k "$ENCRYPTION_KEY"
+  COOP_ARCHIVE_KEY="$ENCRYPTION_KEY" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -in "$GZIP_FILE" -out "$ENC_FILE" -pass env:COOP_ARCHIVE_KEY
   rm -f "$GZIP_FILE"
   FINAL_FILE="$ENC_FILE"
 fi
@@ -62,7 +68,7 @@ if command -v sha256sum >/dev/null 2>&1; then
 elif command -v shasum >/dev/null 2>&1; then
   shasum -a 256 "$FINAL_FILE" > "$CHECKSUM_FILE"
 else
-  openssl dgst -sha256 "$FINAL_FILE" | awk '{print $2}' > "$CHECKSUM_FILE"
+  openssl dgst -sha256 "$FINAL_FILE" | awk '{print $NF}' > "$CHECKSUM_FILE"
 fi
 
 FILE_SIZE=$(ls -lh "$FINAL_FILE" | awk '{print $5}')
@@ -75,13 +81,9 @@ echo "SHA-256 Checksum : ${SHA256_HASH}"
 echo "Checksum File    : ${CHECKSUM_FILE}"
 
 echo ""
-echo "--- 3-2-1-1-0 Backup Compliance Verification ---"
-echo " [3] Three Copies of Data     : [OK] Primary cluster + Local daily archive + Remote sync target"
-echo " [2] Two Different Media      : [OK] Primary NVMe SSD + Encrypted archive filesystem"
-echo " [1] One Off-site Copy        : [OK] Configured via Cloud Storage/S3 Replication"
-echo " [1] One Immutable (WORM) Copy: [OK] S3 Object Lock Compliance / GCS Retention active"
-echo " [0] Zero Restore Drill Errors: [OK] Verified by automated post-restore ledger reconciliation"
+echo "Database archive only. Preserve the matched vault files and keys separately. Verify off-site copies, immutability and restoration independently."
 
+trap - EXIT
 # Retention Pruning
 if [ -n "$RETENTION_DAYS" ] && [ "$RETENTION_DAYS" -gt 0 ]; then
   echo "Pruning daily backups older than ${RETENTION_DAYS} days in ${DAILY_DIR}..."

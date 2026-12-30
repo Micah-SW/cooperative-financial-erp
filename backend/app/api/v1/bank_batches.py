@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user, get_db, require_role
+from app.core.dependencies import get_db, require_role
 from app.core.enums import UserRole
 from app.core.exceptions import NotFoundException
 from app.models.bank_statement_batch import BankStatementBatch
@@ -28,6 +28,15 @@ from app.services.bank_matching_service import bank_matching_service
 router = APIRouter()
 
 
+@router.post("/batches/preview")
+async def preview_statement(
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.OFFICER, UserRole.TREASURER, UserRole.CASHIER)),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return await bank_matching_service.preview(db, await file.read(2_000_001))
+
+
 @router.post("/batches/upload", response_model=BankStatementBatchResponse, status_code=status.HTTP_201_CREATED)
 async def upload_statement_batch(
     bank_account_id: uuid.UUID = Form(...),
@@ -36,7 +45,7 @@ async def upload_statement_batch(
     db: AsyncSession = Depends(get_db),
 ) -> BankStatementBatchResponse:
     """Ingest a commercial bank statement CSV file (CBE, Awash, Dashen)."""
-    content = await file.read()
+    content = await file.read(2_000_001)
     batch = await bank_matching_service.create_statement_batch(
         db=db,
         bank_account_id=bank_account_id,
@@ -66,7 +75,7 @@ async def list_statement_batches(
 @router.get("/batches/{batch_id}", response_model=BankStatementBatchResponse)
 async def get_statement_batch(
     batch_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.OFFICER, UserRole.TREASURER, UserRole.CASHIER, UserRole.AUDITOR)),
     db: AsyncSession = Depends(get_db),
 ) -> BankStatementBatchResponse:
     """Retrieve details of a statement batch."""

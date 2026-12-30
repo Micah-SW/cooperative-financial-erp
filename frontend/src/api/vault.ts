@@ -9,13 +9,13 @@ export interface DocumentVaultItem {
   file_size_bytes: number;
   sha256_checksum: string;
   encryption_algorithm: string;
-  storage_path: string;
   is_confidential: boolean;
   uploaded_by: string;
   uploaded_at: string;
 }
 
 export const vaultApi = {
+  register: async () => (await apiClient.get<DocumentVaultItem[]>('/vault/register')).data,
   uploadDocument: async (
     entityType: string,
     entityId: string,

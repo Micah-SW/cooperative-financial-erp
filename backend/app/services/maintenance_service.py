@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import log_audit_event
 from app.core.exceptions import AuthorizationError, NotFoundException, ValidationError
 from app.models.expense import Expense, ExpenseItem
+from app.models.bank_account import BankAccount
 from app.models.ledger import Account
 from app.models.property import Property
 from app.models.rental import MaintenanceWorkOrder, RentalUnit
@@ -36,7 +37,7 @@ class MaintenanceService:
             raise NotFoundException("Property not found.")
 
         if order_in.rental_unit_id:
-            unit_stmt = select(RentalUnit).where(RentalUnit.id == order_in.rental_unit_id)
+            unit_stmt = select(RentalUnit).where(RentalUnit.id == order_in.rental_unit_id, RentalUnit.property_id == prop.id)
             if not (await db.execute(unit_stmt)).scalar_one_or_none():
                 raise NotFoundException("Rental unit not found.")
 
@@ -81,7 +82,7 @@ class MaintenanceService:
         Approve maintenance work order.
         Strict Maker-Checker constraint: approver cannot be creator.
         """
-        wo_stmt = select(MaintenanceWorkOrder).where(MaintenanceWorkOrder.id == work_order_id)
+        wo_stmt = select(MaintenanceWorkOrder).where(MaintenanceWorkOrder.id == work_order_id).with_for_update()
         wo = (await db.execute(wo_stmt)).scalar_one_or_none()
         if not wo:
             raise NotFoundException("Work order not found.")
@@ -122,7 +123,7 @@ class MaintenanceService:
           - Debit:  5010 Operating Expense
           - Credit: 1010 Bank / Cash Control
         """
-        wo_stmt = select(MaintenanceWorkOrder).where(MaintenanceWorkOrder.id == work_order_id)
+        wo_stmt = select(MaintenanceWorkOrder).where(MaintenanceWorkOrder.id == work_order_id).with_for_update()
         wo = (await db.execute(wo_stmt)).scalar_one_or_none()
         if not wo:
             raise NotFoundException("Work order not found.")
@@ -134,6 +135,8 @@ class MaintenanceService:
         now = datetime.now(UTC)
 
         if actual_cost > Decimal("0.00"):
+            if not await db.scalar(select(BankAccount.id).where(BankAccount.id == bank_account_id, BankAccount.is_active.is_(True))):
+                raise ValidationError("Select an active bank account.")
             # Create expense voucher
             expense = Expense(
                 id=uuid.uuid4(),
@@ -207,7 +210,7 @@ class MaintenanceService:
             action="UPDATE",
             entity_type="MaintenanceWorkOrderComplete",
             entity_id=wo.id,
-            new_values={"actual_cost": f"{actual_cost:.2f}", "status": "COMPLETED"},
+            new_values={"notes": notes, "actual_cost": f"{actual_cost:.2f}", "status": "COMPLETED"},
         )
         return wo
 

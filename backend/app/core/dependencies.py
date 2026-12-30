@@ -10,6 +10,7 @@ Responsibility:
 
 import uuid
 from collections.abc import Callable
+from datetime import UTC
 
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
@@ -51,6 +52,14 @@ async def get_current_user(
     if not user.is_active:
         raise AuthenticationError("User account is inactive")
 
+    for timestamp in (user.password_changed_at, user.mfa_enrolled_at, user.revoked_at):
+        if timestamp is None:
+            continue
+        utc_time = timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=UTC)
+        if payload.issued_us < int(utc_time.timestamp() * 1_000_000):
+            raise AuthenticationError("Account security changed. Sign in again.")
+    if payload.role != user.role:
+        raise AuthenticationError("Account permissions changed. Sign in again.")
     return user
 
 

@@ -1,9 +1,10 @@
+import { AccountSecurity } from '../ui/AccountSecurity';
 import React from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { formatDualDate } from '../../utils/ethiopianDate';
-import { Badge } from '../ui/Badge';
+
 import { LanguageToggle } from '../ui/LanguageToggle';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { NotificationBell } from '../ui/NotificationBell';
@@ -13,7 +14,7 @@ import {
   Calendar,
   Search,
   ChevronRight,
-  Command,
+
 } from 'lucide-react';
 
 export interface HeaderProps {
@@ -22,7 +23,7 @@ export interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch }) => {
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const { language, t } = useLanguage();
   const location = useLocation();
 
@@ -78,7 +79,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
   const breadcrumbs = getBreadcrumbs();
 
   return (
-    <header className="h-16 bg-white dark:bg-[#0f172a] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between shadow-2xs sticky top-0 z-30 transition-colors">
+    <header className="h-[72px] bg-white dark:bg-[#0f172a] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between shadow-2xs sticky top-0 z-30 transition-colors">
       {/* Left: Mobile Toggle & Dynamic Breadcrumbs */}
       <div className="flex items-center gap-2 sm:gap-4 min-w-0">
         <button
@@ -133,14 +134,14 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
               {t('header.search', 'Search (Ctrl+K)...')}
             </span>
             <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700">
-              <Command className="h-2.5 w-2.5" /> K
+              Ctrl K
             </kbd>
           </button>
         )}
       </div>
 
       {/* Right: Date, Localization, Theme, Notifications & User Profile */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div className="flex items-center gap-0.5 sm:gap-3 shrink-0">
         {/* Dual Calendar Date Header */}
         <div
           className="hidden xl:flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
@@ -160,31 +161,15 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
 
         {/* Actionable Notification Bell & Drawer */}
         <NotificationBell />
+        <AccountSecurity />
 
         <div className="h-5 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
-
-        {/* User Profile Chip */}
-        {user && (
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="hidden md:flex flex-col text-right">
-              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-tight truncate max-w-[130px]">
-                {user.full_name}
-              </span>
-              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-mono">
-                @{user.username}
-              </span>
-            </div>
-            <Badge status={user.role} className="hidden sm:inline-flex text-[10px] px-2 py-0.5">
-              {user.role}
-            </Badge>
-          </div>
-        )}
 
         {/* Logout Button */}
         <button
           type="button"
           onClick={logout}
-          title={t('nav.logout', 'Sign Out')}
+          title={language === 'am' ? 'ከሁሉም መሣሪያዎች ውጣ' : 'Sign out of all sessions'}
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300 transition-colors border border-transparent hover:border-rose-200 dark:hover:border-rose-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
           aria-label={t('nav.logout', 'Sign Out')}
         >

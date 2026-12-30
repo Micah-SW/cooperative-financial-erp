@@ -6,6 +6,7 @@ monthly rent invoice issuance, and UBR-3 union rental revenue collection (Accoun
 """
 
 import uuid
+import hashlib
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -15,11 +16,31 @@ from sqlalchemy.orm import selectinload
 
 from app.core.audit import log_audit_event
 from app.core.exceptions import NotFoundException, ValidationError
-from app.models.ledger import Account
+from app.models.ledger import Account, JournalEntry
+from app.models.bank_account import BankAccount
+from app.models.fund import Fund
+from sqlalchemy import text
 from app.models.rental import Lease, RentalUnit, RentInvoice
 from app.schemas.capability_expansion import LeaseCreate
 from app.schemas.ledger import JournalEntryCreate, JournalLineInput
 from app.services.ledger_service import ledger_service
+
+
+async def payment_key(db, account_id, reference):
+    reference = reference.strip().upper()
+    if not reference or len(reference) > 100:
+        raise ValidationError("Provide a bank reference of at most 100 characters.")
+    if account_id and not await db.scalar(select(BankAccount.id).where(
+        BankAccount.id == account_id, BankAccount.is_active.is_(True)
+    )):
+        raise ValidationError("Choose an active bank account.")
+    digest = hashlib.sha256(f"{account_id}/{reference}".encode()).hexdigest()
+    key = "lease-payment-" + digest
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(4712, hashtext(:key))"), {"key": key})
+    if await db.scalar(select(JournalEntry.id).where(JournalEntry.idempotency_key == key)):
+        raise ValidationError("This payment reference was already recorded. Check the journal.")
+    return key
 
 
 class LeaseService:
@@ -29,7 +50,7 @@ class LeaseService:
         self, db: AsyncSession, lease_in: LeaseCreate, user_id: uuid.UUID
     ) -> Lease:
         """Create a new commercial property tenancy agreement."""
-        unit_stmt = select(RentalUnit).where(RentalUnit.id == lease_in.rental_unit_id)
+        unit_stmt = select(RentalUnit).where(RentalUnit.id == lease_in.rental_unit_id).with_for_update()
         unit = (await db.execute(unit_stmt)).scalar_one_or_none()
         if not unit:
             raise NotFoundException("Rental unit not found.")
@@ -37,6 +58,10 @@ class LeaseService:
         if unit.is_occupied:
             raise ValidationError(f"Rental unit {unit.unit_number} is currently marked as occupied.")
 
+        if lease_in.lease_end and lease_in.lease_end < lease_in.lease_start:
+            raise ValidationError("Lease end cannot precede the start date.")
+        if db.get_bind().dialect.name == "postgresql":
+            await db.execute(text("SELECT pg_advisory_xact_lock(4712, 1)"))
         # Sequence for lease number
         count_stmt = select(func.count(Lease.id))
         seq = (await db.execute(count_stmt)).scalar_one() + 1
@@ -98,7 +123,7 @@ class LeaseService:
           - Debit:  1010 Bank / Cash Control
           - Credit: 2030 Tenant Security Deposit Liability
         """
-        lease_stmt = select(Lease).where(Lease.id == lease_id)
+        lease_stmt = select(Lease).where(Lease.id == lease_id).with_for_update()
         lease = (await db.execute(lease_stmt)).scalar_one_or_none()
         if not lease:
             raise NotFoundException("Lease not found.")
@@ -109,6 +134,9 @@ class LeaseService:
         if lease.security_deposit_status == "HELD":
             raise ValidationError("Security deposit has already been recorded for this lease.")
 
+        if lease.security_deposit_status != "NOT_PAID" or lease.status != "ACTIVE":
+            raise ValidationError("This lease cannot accept another deposit.")
+        key = await payment_key(db, bank_account_id, bank_reference)
         # Ensure account 2030 exists
         acc_stmt = select(Account).where(Account.code == "2030")
         acc_2030 = (await db.execute(acc_stmt)).scalar_one_or_none()
@@ -123,7 +151,7 @@ class LeaseService:
             description=f"Security deposit received for Lease {lease.lease_number} - Tenant: {lease.tenant_name}",
             reference_type="SECURITY_DEPOSIT",
             reference_id=lease.id,
-            idempotency_key=f"lease-sec-dep-{lease.id}-{payment_date.isoformat()}",
+            idempotency_key=key,
             lines=[
                 JournalLineInput(
                     account_id=acc_1010.id,
@@ -152,7 +180,7 @@ class LeaseService:
             action="UPDATE",
             entity_type="LeaseDeposit",
             entity_id=lease.id,
-            new_values={"security_deposit_status": "HELD", "journal_entry_id": str(je.id)},
+            new_values={"bank_reference": bank_reference, "security_deposit_status": "HELD", "journal_entry_id": str(je.id)},
         )
         return lease
 
@@ -165,6 +193,8 @@ class LeaseService:
         lease_id: uuid.UUID | None = None,
     ) -> list[RentInvoice] | RentInvoice:
         """Issue monthly rent invoices for all active commercial leases or a specific lease."""
+        if db.get_bind().dialect.name == "postgresql":
+            await db.execute(text("SELECT pg_advisory_xact_lock(4712, 2)"))
         if lease_id:
             leases_stmt = (
                 select(Lease)
@@ -174,6 +204,8 @@ class LeaseService:
             lse = (await db.execute(leases_stmt)).scalar_one_or_none()
             if not lse:
                 raise NotFoundException("Lease not found.")
+            if lse.status != "ACTIVE":
+                raise ValidationError("Only active leases can be invoiced.")
             active_leases = [lse]
         else:
             leases_stmt = (
@@ -258,11 +290,14 @@ class LeaseService:
           - Credit to 4020 strictly sets member_id = None.
           - 100% union property proceeds; zero dividends to individual members.
         """
-        inv_stmt = select(RentInvoice).options(selectinload(RentInvoice.lease)).where(RentInvoice.id == invoice_id)
+        inv_stmt = select(RentInvoice).options(selectinload(RentInvoice.lease)).where(RentInvoice.id == invoice_id).with_for_update()
         invoice = (await db.execute(inv_stmt)).scalar_one_or_none()
         if not invoice:
             raise NotFoundException("Rent invoice not found.")
 
+        if invoice.status not in ("ISSUED", "PARTIALLY_PAID"):
+            raise ValidationError("Invoice is no longer payable.")
+        key = await payment_key(db, bank_account_id, bank_reference)
         remaining = invoice.rent_amount - invoice.paid_amount
         if amount <= Decimal("0.00") or amount > remaining:
             raise ValidationError(
@@ -277,7 +312,7 @@ class LeaseService:
             description=f"Rent payment for Invoice {invoice.invoice_number} (Period: {invoice.period_label}) - Lease: {invoice.lease.lease_number}",
             reference_type="RENTAL_INCOME",
             reference_id=invoice.id,
-            idempotency_key=f"lease-rent-pay-{invoice.id}-{payment_date.isoformat()}-{uuid.uuid4().hex[:6]}",
+            idempotency_key=key,
             lines=[
                 JournalLineInput(
                     account_id=acc_1010.id,
@@ -296,7 +331,12 @@ class LeaseService:
             ],
         )
 
+        rental = await db.scalar(select(Fund).where(
+            Fund.fund_type == "RENTAL_INCOME", Fund.is_active.is_(True)
+        ).with_for_update())
         await ledger_service.post_journal_entry(db, je_in, user_id=user_id)
+        if rental:
+            rental.current_balance += amount
 
         invoice.paid_amount += amount
         if invoice.paid_amount == invoice.rent_amount:
@@ -311,7 +351,7 @@ class LeaseService:
             action="UPDATE",
             entity_type="RentInvoicePayment",
             entity_id=invoice.id,
-            new_values={"paid_amount": f"{invoice.paid_amount:.2f}", "status": invoice.status},
+            new_values={"bank_reference": bank_reference, "paid_amount": f"{invoice.paid_amount:.2f}", "status": invoice.status},
         )
         return invoice
 

@@ -11,6 +11,19 @@ import {
 } from '../types';
 
 export const membersApi = {
+  async directory() {
+    const first = await membersApi.listMembers({ per_page: 100 });
+    const items = [...first.items];
+    for (let page = 2; page <= first.pages; page++) {
+      const next = await membersApi.listMembers({ page, per_page: 100 });
+      items.push(...next.items);
+    }
+    if (items.length !== first.total || new Set(items.map(m => m.id)).size !== first.total) {
+      throw new Error('The directory changed while loading. Please retry.');
+    }
+    return { items };
+  },
+
   listMembers: (params?: {
     page?: number;
     per_page?: number;

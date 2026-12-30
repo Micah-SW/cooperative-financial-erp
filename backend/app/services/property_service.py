@@ -199,6 +199,9 @@ class PropertyService:
                 ),
             ],
         )
+        # Update Rental Income Fund balance if exists
+        rf_stmt = select(Fund).where(Fund.fund_type == "RENTAL_INCOME", Fund.is_active.is_(True)).with_for_update()
+        rental_fund = (await db.execute(rf_stmt)).scalar_one_or_none()
         entry = await ledger_service.post_journal_entry(
             db, data=entry_payload, user_id=user_id, ip_address=ip_address
         )
@@ -219,9 +222,6 @@ class PropertyService:
         )
         db.add(record)
 
-        # Update Rental Income Fund balance if exists
-        rf_stmt = select(Fund).where(Fund.fund_type == "RENTAL_INCOME")
-        rental_fund = (await db.execute(rf_stmt)).scalar_one_or_none()
         if rental_fund:
             rental_fund.current_balance += data.amount
 

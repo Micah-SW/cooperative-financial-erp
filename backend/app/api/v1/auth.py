@@ -9,6 +9,9 @@ Endpoints:
 See: api_contract.md → Authentication
 """
 
+from datetime import UTC, datetime
+
+from app.core.exceptions import AuthenticationError
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,12 +38,18 @@ async def login(
 ) -> LoginResponse:
     """Authenticate with username and password to receive a JWT access token."""
     client_ip = request.client.host if request.client else None
-    token, user = await auth_service.authenticate(
-        db,
-        username=payload.username,
-        password=payload.password,
-        ip_address=client_ip,
-    )
+    try:
+        token, user = await auth_service.authenticate(
+            db,
+            username=payload.username,
+            password=payload.password,
+            second_factor=payload.second_factor,
+            ip_address=client_ip,
+        )
+    except AuthenticationError:
+        # Persist per-account failure counters, even on a rejected sign-in.
+        await db.commit()
+        raise
     await db.commit()
 
     return LoginResponse(
@@ -77,3 +86,10 @@ async def change_password(
     )
     await db.commit()
     return MessageResponse(message="Password updated successfully")
+
+
+@router.post("/logout", response_model=MessageResponse)
+async def logout(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    current_user.revoked_at = datetime.now(UTC)
+    await db.commit()
+    return MessageResponse(message="All sessions signed out")

@@ -134,11 +134,14 @@ export interface ApiErrorResponse {
 // ==========================================
 
 export interface LoginRequest {
+  second_factor?: string;
   username: string;
   password: string;
 }
 
 export interface UserResponse {
+  is_mfa_enabled?: boolean;
+  member_id?: string | null;
   id: string;
   username: string;
   email: string;
@@ -168,6 +171,7 @@ export interface MessageResponse {
 }
 
 export interface UserCreate {
+  member_number?: string;
   username: string;
   email: string;
   full_name: string;
@@ -176,6 +180,7 @@ export interface UserCreate {
 }
 
 export interface UserUpdate {
+  member_number?: string;
   email?: string;
   full_name?: string;
   role?: UserRole;
@@ -237,6 +242,7 @@ export interface MemberUpdate {
 }
 
 export interface MemberExitRequest {
+  settlement_amount?: string;
   exit_date: string;
   exit_reason: string;
   notes?: string;
@@ -781,10 +787,11 @@ export interface MemberComplianceItem {
   member_number: string;
   full_name: string;
   prompt_payer: boolean;
+  cycles_due: number;
   cycles_paid: number;
   arrears_count: number;
   total_paid: string;
-  total_arrears?: string;
+  total_arrears?: string | null;
 }
 
 export interface MemberComplianceReport {
@@ -838,7 +845,7 @@ export interface MemberStatementResponse {
   net_balance: string;     // GL 2010
   share_equity: string;    // GL 3010
   total_holding: string;   // net_balance + share_equity
-  is_reconciled_to_gl: boolean;
+  is_reconciled_to_gl: boolean | null;
   as_of_date: string;
 }
 

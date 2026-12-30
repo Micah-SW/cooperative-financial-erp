@@ -258,12 +258,12 @@ export const AuditLogsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-serif font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
             <ShieldCheck className="w-7 h-7 text-emerald-700 dark:text-emerald-500" />
-            {language === 'am' ? 'የኦዲት መዝገብ እና የሰንሰለት ማረጋገጫ' : 'Append-Only Audit Trail & Hash Chain'}
+            {language === 'am' ? 'የኦዲት መዝገብ እና የሰንሰለት ማረጋገጫ' : 'Audit trail'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {language === 'am'
               ? 'የተጠቃሚዎችን እርምጃ፣ የፋይናንስ ለውጦችን እና የደህንነት ክንዋኔዎችን በማይለወጥ የSHA-256 ሰንሰለት መከታተያ'
-              : 'Immutable transactional audit trail with cryptographic SHA-256 hash chaining, Merkle anchors, and secret redaction.'}
+              : 'Trace changes by user and verify the integrity of recorded events.'}
           </p>
         </div>
 
@@ -290,7 +290,7 @@ export const AuditLogsPage: React.FC = () => {
       </div>
 
       {/* KPI Overview Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title={language === 'am' ? 'ጠቅላላ የኦዲት መዛግብት' : 'Total Audit Entries'}
           value={kpis.totalEntries}

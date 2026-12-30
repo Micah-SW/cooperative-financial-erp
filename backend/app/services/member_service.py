@@ -345,6 +345,8 @@ class MemberService:
 
         Does NOT calculate exit settlement or issue withdrawals (deferred to Chapter 05).
         """
+        # Serialize the status transition and the zero-share snapshot.
+        await db.scalar(select(Member.id).where(Member.id == member_id).with_for_update())
         member = await self.get_member(db, member_id)
 
         current_st = (

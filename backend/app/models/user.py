@@ -74,8 +74,9 @@ class User(CoopBase):
         DateTime(timezone=True),
         nullable=True,
     )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     totp_secret: Mapped[str | None] = mapped_column(
-        String(64),
+        String(256),
         nullable=True,
     )
     is_mfa_enabled: Mapped[bool] = mapped_column(

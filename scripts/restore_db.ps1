@@ -25,9 +25,11 @@ if (-not (Test-Path $BackupFile)) {
     exit 1
 }
 
+$BackupFile = (Resolve-Path -LiteralPath $BackupFile).ProviderPath
 # 1. Verify companion SHA-256 Checksum
 $ChecksumPath = "$BackupFile.sha256"
-if (Test-Path $ChecksumPath) {
+if (-not (Test-Path -LiteralPath $ChecksumPath)) { throw "Missing companion checksum." }
+if (Test-Path -LiteralPath $ChecksumPath) {
     Write-Host "Verifying SHA-256 checksum..." -ForegroundColor Cyan
     $ExpectedHash = (Get-Content $ChecksumPath).Split(" ")[0].Trim().ToLower()
     $ActualHash = (Get-FileHash -Path $BackupFile -Algorithm SHA256).Hash.ToLower()
@@ -51,9 +53,7 @@ if (-not $Force) {
     }
 }
 
-Write-Host "=== Terminating Open Connections ===" -ForegroundColor Cyan
-& psql -h $HostName -p $Port -U $User -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$Database' AND pid <> pg_backend_pid();"
-
+if ($Database -notmatch '^[A-Za-z_][A-Za-z0-9_-]*$') { throw "Invalid target database name." }
 $WorkGzip = $BackupFile
 $TempGzip = $null
 $TempSql = Join-Path ([System.IO.Path]::GetTempPath()) ("restore_" + [System.Guid]::NewGuid().ToString() + ".sql")
@@ -67,12 +67,16 @@ try {
             $Passphrase = (Get-Content $EncryptionKeyFile -Raw).Trim()
         }
         if (-not $Passphrase) {
-            $Passphrase = Read-Host "Enter backup archive decryption passphrase"
+            $Passphrase = Read-Host "Enter backup archive decryption passphrase" -MaskInput
         }
 
         $TempGzip = Join-Path ([System.IO.Path]::GetTempPath()) ("restore_" + [System.Guid]::NewGuid().ToString() + ".sql.gz")
         if (Get-Command openssl -ErrorAction SilentlyContinue) {
-            & openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 100000 -in $BackupFile -out $TempGzip -k $Passphrase
+            $PreviousSecret = $env:COOP_ARCHIVE_KEY
+            try {
+                $env:COOP_ARCHIVE_KEY = $Passphrase
+                & openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 100000 -in $BackupFile -out $TempGzip -pass env:COOP_ARCHIVE_KEY
+            } finally { $env:COOP_ARCHIVE_KEY = $PreviousSecret }
             if ($LASTEXITCODE -ne 0) { throw "Decryption failed via openssl" }
         } else {
             # Pure .NET AES-256 Decryption fallback
@@ -108,23 +112,23 @@ try {
     $outFile.Close()
     $inFile.Close()
 
-    & psql -h $HostName -p $Port -U $User -d $Database -v ON_ERROR_STOP=1 -f $TempSql
+    Write-Host "=== Terminating Open Connections ===" -ForegroundColor Cyan
+    & psql -h $HostName -p $Port -U $User -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$Database' AND pid <> pg_backend_pid();"
+    if ($LASTEXITCODE) { throw "Unable to disconnect target sessions" }
+    & psql -h $HostName -p $Port -U $User -d $Database -X --single-transaction -v ON_ERROR_STOP=1 -f $TempSql
     if ($LASTEXITCODE -ne 0) { throw "psql restore failed with exit code $LASTEXITCODE" }
 
     Write-Host "=== Post-Restoration Sanity Check ===" -ForegroundColor Green
     & psql -h $HostName -p $Port -U $User -d $Database -c "SELECT schema_name FROM information_schema.schemata WHERE schema_name = 'coop'; SELECT version_num AS current_migration_revision FROM coop.alembic_version; SELECT count(*) AS total_users FROM coop.users; SELECT count(*) AS total_accounts FROM coop.accounts; SELECT count(*) AS total_journal_entries FROM coop.journal_entries;"
 
-    # 5. Automated Ledger Trial Balance Reconciliation Drill
-    Write-Host "=== Executing Automated Ledger Reconciliation Drill ===" -ForegroundColor Cyan
-    $PythonExe = Join-Path $PSScriptRoot "..\\backend\\.venv\\Scripts\\python.exe"
-    if (Test-Path $PythonExe) {
-        & $PythonExe -m app.cli verify-ledger
-        if ($LASTEXITCODE -ne 0) {
-            Write-Error "POST-RESTORE FINANCIAL RECONCILIATION FAILED! Check trial balance equilibrium."
-            exit 1
-        }
-    }
-
+    if ($LASTEXITCODE) { throw "Restored database inventory failed" }
+    $PythonExe = Join-Path $PSScriptRoot "..\backend\.venv\Scripts\python.exe"
+    if (-not (Test-Path $PythonExe)) { throw "Restore verification requires the backend virtual environment." }
+    Push-Location (Join-Path $PSScriptRoot "..\backend")
+    try {
+        & $PythonExe -m app.verify_restore $HostName $Port $User $Database
+        if ($LASTEXITCODE) { throw "Post-restore audit or ledger verification failed." }
+    } finally { Pop-Location }
     Write-Host "=== Restoration and Financial Reconciliation Complete (PASS) ===" -ForegroundColor Green
 }
 finally {

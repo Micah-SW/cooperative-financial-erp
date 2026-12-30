@@ -294,10 +294,21 @@ async def test_admin_exit_member_workflow_api(
     )
     assert v_res.status_code == 403
 
+    # A rejected settlement rolls the entire exit back.
+    rejected = await client.post(
+        f"/api/v1/members/{member_id}/exit",
+        json={"exit_date": "2024-06-01", "exit_reason": "Test", "settlement_amount": "0.00"},
+        headers=admin_headers,
+    )
+    assert rejected.status_code == 422
+    before = await client.get(f"/api/v1/members/{member_id}", headers=admin_headers)
+    assert before.json()["status"] == "ACTIVE"
+    assert before.json()["current_share_count"] == 12
+
     # Admin exit -> 200 OK
     exit_res = await client.post(
         f"/api/v1/members/{member_id}/exit",
-        json={"exit_date": "2024-06-01", "exit_reason": "Authorized exit"},
+        json={"exit_date": "2024-06-01", "exit_reason": "Authorized exit", "settlement_amount": "150.00"},
         headers=admin_headers,
     )
     assert exit_res.status_code == 200

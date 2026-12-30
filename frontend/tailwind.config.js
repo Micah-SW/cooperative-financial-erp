@@ -13,6 +13,7 @@ export default {
         ethiopic: ['Noto Sans Ethiopic', 'Nyala', 'Abyssinica SIL', 'sans-serif'],
       },
       colors: {
+        emerald: { 50:'#eff9f6',100:'#d8f0ea',200:'#b1e4d9',300:'#82d6c6',400:'#54bdad',500:'#219a8b',600:'#11796e',700:'#095952',800:'#114b46',900:'#103e3b',950:'#0b2928' },
         app: 'hsl(var(--bg-app) / <alpha-value>)',
         surface: {
           DEFAULT: 'hsl(var(--bg-surface) / <alpha-value>)',

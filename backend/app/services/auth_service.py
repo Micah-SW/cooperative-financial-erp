@@ -6,7 +6,8 @@ See: service_contracts.md → AuthService
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+import logging
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,8 +22,10 @@ from app.core.exceptions import (
 )
 from app.core.pagination import PaginatedResult, paginate
 from app.core.security import create_access_token, hash_password, verify_password
+from app.models.member import Member
 from app.models.user import User
 from app.schemas.user import UserCreate, UserUpdate
+from app.services.mfa_service import mfa_service
 
 
 class AuthService:
@@ -34,6 +37,8 @@ class AuthService:
         username: str,
         password: str,
         ip_address: str | None = None,
+        second_factor: str | None = None,
+        recovery_only: bool = False,
     ) -> tuple[str, User]:
         """
         Validate credentials, record login event, and generate access token.
@@ -41,17 +46,49 @@ class AuthService:
         Raises:
             AuthenticationError: On invalid credentials or disabled account.
         """
-        stmt = select(User).where(User.username == username)
-        result = await db.execute(stmt)
-        user = result.scalar_one_or_none()
-
-        if not user or not verify_password(password, user.hashed_password):
+        user = await db.scalar(select(User).where(User.username == username).with_for_update())
+        if not user:
             raise AuthenticationError("Invalid username or password")
+        now = datetime.now(UTC)
+        if user.locked_until:
+            if user.locked_until.replace(tzinfo=UTC) > now:
+                raise AuthenticationError("Account temporarily locked")
+            user.failed_login_attempts = 0
+            user.locked_until = None
 
+        def failed():
+            user.failed_login_attempts += 1
+            if user.failed_login_attempts >= 8:
+                user.locked_until = now + timedelta(minutes=15)
+            logging.getLogger(__name__).warning("Sign-in rejected for account %s, count %s",
+                                                user.id, user.failed_login_attempts)
+
+        if not verify_password(password, user.hashed_password):
+            failed()
+            raise AuthenticationError("Invalid username or password")
         if not user.is_active:
-            raise AuthenticationError("User account is inactive")
+            raise AuthenticationError("User account is inactive or suspended" if recovery_only else "User account is inactive")
 
-        user.last_login = datetime.now(UTC)
+        if recovery_only and not user.is_mfa_enabled:
+            failed()
+            raise AuthenticationError("Invalid recovery credentials")
+        if user.is_mfa_enabled:
+            code = (second_factor or "").strip()
+            if recovery_only or len(code) == 17:
+                valid = await mfa_service.redeem_recovery_code(db, user.id, code)
+            else:
+                valid = len(code) == 6 and code.isascii() and code.isdigit() and (
+                    await mfa_service.verify_totp(db, user.id, code)
+                )
+            if not valid:
+                if recovery_only or code:
+                    failed()
+                challenge = AuthenticationError("Enter a valid authenticator or recovery code.")
+                challenge.error_code = "MFA_REQUIRED"
+                raise challenge
+
+        user.failed_login_attempts = 0
+        user.last_login = now
 
         await audit_service.log(
             db,
@@ -96,6 +133,7 @@ class AuthService:
             raise BusinessValidationError("New password must be at least 8 characters long")
 
         user.hashed_password = hash_password(new_password)
+        user.password_changed_at = datetime.now(UTC)
 
         await audit_service.log(
             db,
@@ -117,6 +155,22 @@ class AuthService:
             raise NotFoundError(f"User with id {user_id} not found")
         return user
 
+    async def _resolve_link(
+        self, db: AsyncSession, role: UserRole, member_number: str | None
+    ) -> uuid.UUID | None:
+        if member_number is None:
+            return None
+        if role != UserRole.MEMBER:
+            raise BusinessValidationError("Only member accounts can be linked.")
+        member_id = await db.scalar(
+            select(Member.id).where(Member.member_number == member_number.strip()).with_for_update()
+        )
+        if not member_id:
+            raise NotFoundError("Member number not found.")
+        if await db.scalar(select(User.id).where(User.member_id == member_id)):
+            raise DuplicateError("member_number", member_number)
+        return member_id
+
     async def create_user(
         self,
         db: AsyncSession,
@@ -137,7 +191,9 @@ class AuthService:
         if res_e.scalar_one_or_none():
             raise DuplicateError("email", data.email)
 
+        member_id = await self._resolve_link(db, data.role, data.member_number)
         user = User(
+            member_id=member_id,
             username=data.username,
             email=data.email,
             hashed_password=hash_password(data.password),
@@ -155,6 +211,7 @@ class AuthService:
             entity_type="User",
             entity_id=user.id,
             new_values={
+                "member_id": str(member_id) if member_id else None,
                 "username": user.username,
                 "email": user.email,
                 "full_name": user.full_name,
@@ -201,7 +258,12 @@ class AuthService:
             - Preserves legitimate unrelated edits (email, full_name, setting role to ADMIN)
         """
         user = await self.get_user_by_id(db, user_id)
+        if data.member_number is not None:
+            await db.refresh(user, with_for_update=True)
+            if user.member_id is not None:
+                raise BusinessValidationError("This account already has a member link.")
         old_vals = {
+            "member_id": str(user.member_id) if user.member_id else None,
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
@@ -251,12 +313,20 @@ class AuthService:
             user.full_name = data.full_name
 
         if data.role is not None:
+            if user.role != data.role:
+                user.revoked_at = datetime.now(UTC)
             user.role = data.role
 
         if data.is_active is not None:
             user.is_active = data.is_active
+            user.revoked_at = datetime.now(UTC)
+
+        if data.member_number is not None:
+            user.revoked_at = datetime.now(UTC)
+            user.member_id = await self._resolve_link(db, user.role, data.member_number)
 
         new_vals = {
+            "member_id": str(user.member_id) if user.member_id else None,
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
@@ -307,6 +377,7 @@ class AuthService:
                 )
 
         user.is_active = False
+        user.revoked_at = datetime.now(UTC)
 
         await audit_service.log(
             db,

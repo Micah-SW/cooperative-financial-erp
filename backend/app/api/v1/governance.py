@@ -12,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db, require_role
 from app.core.enums import UserRole
+from app.core.exceptions import AuthorizationError
+from app.models.governance import BoardMeeting
+from sqlalchemy import select
 from app.models.user import User
 from app.schemas.capability_expansion import (
     BoardMeetingCreate,
@@ -22,6 +25,10 @@ from app.schemas.capability_expansion import (
 from app.services.governance_service import governance_service
 
 router = APIRouter()
+
+
+def public_only(user: User) -> bool:
+    return user.role not in (UserRole.ADMIN, UserRole.TREASURER, UserRole.OFFICER, UserRole.AUDITOR)
 
 
 @router.post("/meetings", response_model=BoardMeetingResponse, status_code=status.HTTP_201_CREATED)
@@ -45,6 +52,8 @@ async def list_meetings(
 ) -> list[BoardMeetingResponse]:
     """List board governance meetings."""
     meetings = await governance_service.list_meetings(db, meeting_type=meeting_type, status=status_filter)
+    if public_only(current_user):
+        meetings = [m for m in meetings if m.status == "PUBLISHED"]
     return [BoardMeetingResponse.model_validate(m) for m in meetings]
 
 
@@ -56,6 +65,8 @@ async def get_meeting(
 ) -> BoardMeetingResponse:
     """Retrieve details of a board meeting with adopted resolutions."""
     meeting = await governance_service.get_meeting(db, meeting_id)
+    if public_only(current_user) and meeting.status != "PUBLISHED":
+        raise AuthorizationError("Only published minutes are available.")
     return BoardMeetingResponse.model_validate(meeting)
 
 
@@ -104,6 +115,9 @@ async def list_resolutions(
 ) -> list[BoardResolutionResponse]:
     """List board resolutions."""
     resolutions = await governance_service.list_resolutions(db, category=category, status=status_filter)
+    if public_only(current_user):
+        published = set(await db.scalars(select(BoardMeeting.id).where(BoardMeeting.status == "PUBLISHED")))
+        resolutions = [r for r in resolutions if r.meeting_id in published]
     return [BoardResolutionResponse.model_validate(r) for r in resolutions]
 
 
@@ -115,6 +129,10 @@ async def get_resolution(
 ) -> BoardResolutionResponse:
     """Retrieve details of a board resolution."""
     resolution = await governance_service.get_resolution(db, resolution_id)
+    if public_only(current_user) and await db.scalar(select(BoardMeeting.status).where(
+        BoardMeeting.id == resolution.meeting_id
+    )) != "PUBLISHED":
+        raise AuthorizationError("Only published resolutions are available.")
     return BoardResolutionResponse.model_validate(resolution)
 
 

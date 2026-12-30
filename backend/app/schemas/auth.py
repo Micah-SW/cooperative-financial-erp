@@ -18,6 +18,7 @@ class LoginRequest(BaseModel):
     """User credentials for login."""
 
     username: str = Field(min_length=1, description="Username")
+    second_factor: str | None = Field(default=None, max_length=32)
     password: str = Field(min_length=1, description="Plain text password")
 
 
@@ -43,6 +44,7 @@ class TokenPayload(BaseModel):
     sub: str = Field(description="User UUID as subject")
     username: str = Field(description="Username")
     role: UserRole = Field(description="User role")
+    issued_us: int
     exp: int = Field(description="Expiration timestamp")
 
 

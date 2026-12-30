@@ -6,6 +6,11 @@ SHA-256 integrity checksum verification, and RBAC authorization for confidential
 """
 
 import uuid
+from urllib.parse import quote
+from sqlalchemy import select
+from app.models.document_vault import DocumentVault
+from app.core.enums import UserRole
+from app.core.dependencies import require_role
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +36,7 @@ async def upload_document(
     Upload and encrypt document with AES-256-GCM.
     Enforces RBAC verification and computes unencrypted SHA-256 checksum.
     """
-    content = await file.read()
+    content = await file.read(10 * 1024 * 1024 + 1)
     doc = await document_vault_service.store_document(
         db=db,
         entity_type=entity_type,
@@ -44,6 +49,18 @@ async def upload_document(
     )
     await db.commit()
     return DocumentVaultResponse.model_validate(doc)
+
+
+@router.get("/register", response_model=list[DocumentVaultResponse])
+async def register(
+    user: User = Depends(require_role(UserRole.ADMIN, UserRole.OFFICER, UserRole.AUDITOR, UserRole.TREASURER)),
+    db: AsyncSession = Depends(get_db),
+):
+    allowed = ["BOARD_RESOLUTION", "MEETING_MINUTES", "LEASE_AGREEMENT", "CONTRACTOR_CONTRACT"]
+    if user.role in (UserRole.ADMIN, UserRole.AUDITOR):
+        allowed.append("AUDIT_REPORT")
+    return list(await db.scalars(select(DocumentVault).where(DocumentVault.entity_type.in_(allowed))
+                                 .order_by(DocumentVault.uploaded_at.desc())))
 
 
 @router.get("/{doc_id}", response_model=DocumentVaultResponse)
@@ -70,8 +87,9 @@ async def download_document(
     doc, data = await document_vault_service.retrieve_document(db, doc_id, current_user)
     return Response(
         content=data,
-        media_type=doc.content_type,
-        headers={"Content-Disposition": f'attachment; filename="{doc.filename}"'},
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(doc.filename, safe=""),
+                 "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
 
 

@@ -5,6 +5,7 @@
 # Filename: scripts/restore_db.sh
 # ==============================================================================
 set -euo pipefail
+umask 077
 
 BACKUP_FILE="${1:-}"
 FORCE="${2:-}"
@@ -26,17 +27,10 @@ if [ ! -f "$BACKUP_FILE" ]; then
   exit 1
 fi
 
-# 1. Verify companion SHA-256 checksum if present
-CHECKSUM_FILE="${BACKUP_FILE}.sha256"
-if [ -f "$CHECKSUM_FILE" ]; then
-  echo "=== Verifying SHA-256 Checksum ==="
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum -c "$CHECKSUM_FILE"
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 -c "$CHECKSUM_FILE"
-  fi
-  echo "SHA-256 Checksum Verified OK."
-fi
+[[ "$PGDATABASE" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || { echo "Invalid target database name"; exit 1; }
+expected=$(awk 'NR==1 {print $1}' "$BACKUP_FILE.sha256")
+actual=$(openssl dgst -sha256 "$BACKUP_FILE" | awk '{print $NF}')
+[[ "$expected" == "$actual" ]] || { echo "Checksum mismatch"; exit 1; }
 
 # 2. Safety confirmation
 if [ "$FORCE" != "--force" ]; then
@@ -50,12 +44,6 @@ if [ "$FORCE" != "--force" ]; then
     exit 1
   fi
 fi
-
-# 3. Terminate open connections
-echo "=== Terminating Open Database Connections ==="
-psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -c \
-  "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${PGDATABASE}' AND pid <> pg_backend_pid();" \
-  >/dev/null 2>&1 || true
 
 WORK_FILE="$BACKUP_FILE"
 TEMP_DIR=$(mktemp -d)
@@ -73,16 +61,23 @@ if [[ "$BACKUP_FILE" == *.enc ]]; then
   fi
 
   DECRYPTED_GZIP="${TEMP_DIR}/restore.sql.gz"
-  openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 100000 -in "$BACKUP_FILE" -out "$DECRYPTED_GZIP" -k "$ENCRYPTION_KEY"
+  COOP_ARCHIVE_KEY="$ENCRYPTION_KEY" openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 100000 -in "$BACKUP_FILE" -out "$DECRYPTED_GZIP" -pass env:COOP_ARCHIVE_KEY
   WORK_FILE="$DECRYPTED_GZIP"
 fi
 
+gzip -t "$WORK_FILE"
+# 3. Terminate open connections
+echo "=== Terminating Open Database Connections ==="
+psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -c \
+  "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${PGDATABASE}' AND pid <> pg_backend_pid();" \
+  >/dev/null
+
 # 5. Decompress and Stream to psql
 echo "=== Streaming Restoration into Database ==="
-gunzip -c "$WORK_FILE" | psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -v ON_ERROR_STOP=1
+gunzip -c "$WORK_FILE" | psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" --single-transaction -f -
 
 echo "=== Post-Restoration Structural Verification ==="
-psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -c \
+psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -c \
   "SELECT schema_name FROM information_schema.schemata WHERE schema_name = 'coop'; \
    SELECT version_num AS current_migration_revision FROM coop.alembic_version; \
    SELECT count(*) AS total_users FROM coop.users; \
@@ -91,14 +86,9 @@ psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -c \
 
 # 6. Automated Financial Ledger Reconciliation Drill
 echo "=== Executing Automated Ledger Reconciliation Drill ==="
-if [ -f "backend/.venv/bin/python" ]; then
-  PYTHON_EXE="backend/.venv/bin/python"
-elif [ -f "backend/.venv/Scripts/python.exe" ]; then
-  PYTHON_EXE="backend/.venv/Scripts/python.exe"
-else
-  PYTHON_EXE="python3"
-fi
-
-"$PYTHON_EXE" -m app.cli verify-ledger
+cd "$(dirname "$0")/../backend"
+PYTHON_EXE=".venv/bin/python"
+if [ ! -x "$PYTHON_EXE" ]; then PYTHON_EXE="python3"; fi
+"$PYTHON_EXE" -m app.verify_restore "$PGHOST" "$PGPORT" "$PGUSER" "$PGDATABASE"
 
 echo "=== Restoration Drill and Ledger Reconciliation Passed (PASS) ==="

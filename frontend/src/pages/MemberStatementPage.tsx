@@ -1,3 +1,6 @@
+import { useLanguage } from '../context/LanguageContext';
+import { csvText } from '../utils/csv';
+import { portalApi } from '../api/portal';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -14,18 +17,19 @@ import {
 } from '../components/ui';
 import {
   Printer,
-  ShieldCheck,
+
   FileText,
-  CheckCircle2,
+
   ArrowLeft,
   FileSpreadsheet,
   RotateCcw,
 } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
 import { formatMoney } from '../utils/currency';
-import { formatDualDate } from '../utils/ethiopianDate';
+import { formatDualDate, toGregorianISO, toEthiopianDate } from '../utils/ethiopianDate';
 
 export const MemberStatementPage: React.FC = () => {
+  const { language } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -34,7 +38,7 @@ export const MemberStatementPage: React.FC = () => {
 
   const [membersList, setMembersList] = useState<MemberSummary[]>([]);
   const [selectedMemberId, setSelectedMemberId] = useState<string>(
-    searchParams.get('member_id') || ''
+    isMemberRole ? '' : searchParams.get('member_id') || ''
   );
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
@@ -45,29 +49,20 @@ export const MemberStatementPage: React.FC = () => {
 
   // Load member directory dropdown if staff
   useEffect(() => {
-    async function loadDirectory() {
-      setIsLoadingDirectory(true);
-      try {
-        const res = await membersApi.listMembers({ per_page: 200 });
-        setMembersList(res.items);
-        if (!selectedMemberId && res.items.length > 0) {
-          if (isMemberRole) {
-            const me = res.items.find(
-              (m) => m.member_number === user?.username || m.full_name === user?.full_name
-            );
-            setSelectedMemberId(me ? me.id : res.items[0].id);
-          } else {
-            setSelectedMemberId(res.items[0].id);
-          }
-        }
-      } catch {
-        // Handled silently
-      } finally {
-        setIsLoadingDirectory(false);
-      }
-    }
-    loadDirectory();
-  }, [selectedMemberId, isMemberRole, user]);
+    if (isMemberRole) return;
+    let active = true;
+    setIsLoadingDirectory(true);
+    membersApi.directory().then(({items}) => {
+      if (!active) return;
+      setMembersList(items);
+      setSelectedMemberId(id => id || items[0]?.id || '');
+    }).catch(() => {
+      if (active) setError('Could not load the member directory.');
+    }).finally(() => {
+      if (active) setIsLoadingDirectory(false);
+    });
+    return () => { active = false; };
+  }, [isMemberRole]);
 
   // Keep query param in sync
   useEffect(() => {
@@ -76,25 +71,28 @@ export const MemberStatementPage: React.FC = () => {
     }
   }, [selectedMemberId, searchParams, setSearchParams]);
 
+  const request = React.useRef(0);
   const loadStatement = useCallback(async () => {
-    if (!selectedMemberId) {
+    const current = ++request.current;
+    if (!isMemberRole && !selectedMemberId) {
       setIsLoading(false);
       return;
     }
+    setStatement(null);
     setIsLoading(true);
     setError(null);
     try {
-      const res = await membersApi.getMemberStatement(selectedMemberId, {
+      const res = isMemberRole ? await portalApi.getStatement(fromDate || undefined, toDate || undefined) : await membersApi.getMemberStatement(selectedMemberId, {
         from_date: fromDate || undefined,
         to_date: toDate || undefined,
       });
-      setStatement(res);
+      if (current === request.current) setStatement(res);
     } catch (err: unknown) {
-      setError(getErrorMessage(err));
+      if (current === request.current) setError(getErrorMessage(err));
     } finally {
-      setIsLoading(false);
+      if (current === request.current) setIsLoading(false);
     }
-  }, [selectedMemberId, fromDate, toDate]);
+  }, [selectedMemberId, fromDate, toDate, isMemberRole]);
 
   useEffect(() => {
     loadStatement();
@@ -109,23 +107,21 @@ export const MemberStatementPage: React.FC = () => {
       a.contribution_date.localeCompare(b.contribution_date)
     );
 
-    let cumulativeSavings = 0;
+    let cents = 0n;
     return sorted.map((entry, idx) => {
-      const savingsInflow = parseFloat(entry.member_amount) || 0;
-      cumulativeSavings += savingsInflow;
+      if (entry.status === 'VERIFIED') cents += BigInt(entry.member_amount.replace('.', ''));
 
       return {
         ...entry,
         index: idx + 1,
-        runningBalance: cumulativeSavings.toFixed(2),
+        runningBalance: String(cents / 100n) + '.' + String(cents % 100n).padStart(2, '0'),
       };
     });
   }, [statement]);
 
   // Date range presets
   const handlePresetCurrentYear = () => {
-    // Ethiopian Year 2016 roughly corresponds to Sep 12, 2023 - Sep 10, 2024
-    setFromDate('2023-09-12');
+    setFromDate(toGregorianISO(toEthiopianDate(new Date()).year, 1, 1));
     setToDate(new Date().toISOString().split('T')[0]);
   };
 
@@ -154,7 +150,7 @@ export const MemberStatementPage: React.FC = () => {
       'Savings Inflow (GL 2010)',
       'Operating Fee (GL 4010)',
       'Total Deposit',
-      'Running Savings Balance (GL 2010)',
+      'Verified savings in period',
       'Status',
     ];
 
@@ -162,8 +158,8 @@ export const MemberStatementPage: React.FC = () => {
       e.index,
       `"${e.contribution_date}"`,
       `"${formatDualDate(e.contribution_date).replace(/"/g, '""')}"`,
-      `"${e.bank_reference}"`,
-      `"${e.period_label || ''}"`,
+          csvText(e.bank_reference),
+          csvText(e.period_label),
       `"${e.member_amount}"`,
       `"${e.operating_amount}"`,
       `"${e.total_amount}"`,
@@ -197,7 +193,7 @@ export const MemberStatementPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => (selectedMemberId ? navigate(`/members/${selectedMemberId}`) : navigate('/members'))}
+            onClick={() => isMemberRole ? navigate('/dashboard') : (selectedMemberId ? navigate(`/members/${selectedMemberId}`) : navigate('/members'))}
             className="gap-1.5"
             aria-label="Back to member profile"
           >
@@ -207,10 +203,10 @@ export const MemberStatementPage: React.FC = () => {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <FileText className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
-              Official Member Passbook & Certified Statement
-            </h1>
+            {language === 'am' ? 'የአባል ሂሳብ መግለጫ' : 'Member statement'}
+          </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-              Audited passbook ledger fully reconciled to General Ledger Accounts 2010 (Savings) & 3010 (Equity)
+              Current holdings and contribution history
             </p>
           </div>
         </div>
@@ -287,7 +283,7 @@ export const MemberStatementPage: React.FC = () => {
                 onClick={handlePresetCurrentYear}
                 className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 font-medium transition-colors"
               >
-                Current Year (2016 E.C.)
+                Current Ethiopian year
               </button>
               {(fromDate || toDate) && (
                 <button
@@ -343,7 +339,7 @@ export const MemberStatementPage: React.FC = () => {
               Ethiopian Women's Multipurpose Cooperative ERP
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 uppercase font-semibold tracking-wider">
-              Official Member Passbook & Certified Ledger Statement
+              Member statement
             </p>
           </div>
 
@@ -375,17 +371,7 @@ export const MemberStatementPage: React.FC = () => {
             </div>
           </div>
 
-          {/* General Ledger 100% Certified Banner */}
-          <div className="flex items-center gap-3 p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-emerald-900 dark:text-emerald-200 text-xs">
-            <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-300 shrink-0" />
-            <div>
-              <span className="font-bold">General Ledger Reconciliation Certified:</span> This passbook
-              reconciles 100% to double-entry General Ledger Accounts{' '}
-              <strong>2010 (Member Refundable Savings)</strong> and{' '}
-              <strong>3010 (Share Capital Equity)</strong>. Certified as of{' '}
-              <strong>{formatDualDate(statement.as_of_date)}</strong>.
-            </div>
-          </div>
+          <p className="text-sm">Holdings are current as of {formatDualDate(statement.as_of_date)}. Date filters apply only to the contributions below.</p>
 
           {/* Asset Holding Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -397,7 +383,7 @@ export const MemberStatementPage: React.FC = () => {
                 {formatMoney(statement.share_equity)}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {statement.member.current_share_count} Baseline Shares Registered @ ETB 5,000.00 Par
+                {statement.member.current_share_count} registered shares
               </p>
             </div>
 
@@ -433,7 +419,7 @@ export const MemberStatementPage: React.FC = () => {
                 Official Passbook Running Ledger Balance
               </h4>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                {runningLedgerEntries.length} verified transactions recorded
+                {runningLedgerEntries.length} contributions
               </span>
             </div>
 
@@ -448,7 +434,7 @@ export const MemberStatementPage: React.FC = () => {
                     <th scope="col" className="px-4 py-3 text-right">Operating Fee (4010)</th>
                     <th scope="col" className="px-4 py-3 text-right">Savings Inflow (2010)</th>
                     <th scope="col" className="px-4 py-3 text-right bg-emerald-50/50 dark:bg-emerald-950/20 font-bold">
-                      Running Savings Balance
+                      Verified savings in period
                     </th>
                     <th scope="col" className="px-4 py-3 text-center">Audit</th>
                   </tr>
@@ -485,7 +471,7 @@ export const MemberStatementPage: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-full">
-                            <CheckCircle2 className="h-3 w-3" />
+
                             {e.status}
                           </span>
                         </td>
@@ -499,27 +485,6 @@ export const MemberStatementPage: React.FC = () => {
                     </tr>
                   )}
                 </tbody>
-                {runningLedgerEntries.length > 0 && (
-                  <tfoot className="bg-slate-50 dark:bg-slate-950/60 border-t-2 border-slate-200 dark:border-slate-700 font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
-                    <tr>
-                      <td colSpan={4} className="px-4 py-3.5 font-sans uppercase">
-                        Current Passbook Terminal Balance:
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-sans text-[11px] text-slate-500">
-                        Operating Fees
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-sans text-[11px] text-emerald-700 dark:text-emerald-400">
-                        Net Savings
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-base text-emerald-800 dark:text-emerald-300 bg-emerald-100/50 dark:bg-emerald-950/40 tnum font-tabular">
-                        {formatMoney(statement.net_balance)}
-                      </td>
-                      <td className="px-4 py-3.5 text-center font-sans text-[11px] text-emerald-700 dark:text-emerald-400">
-                        Verified
-                      </td>
-                    </tr>
-                  </tfoot>
-                )}
               </table>
             </div>
           </div>
@@ -548,8 +513,7 @@ export const MemberStatementPage: React.FC = () => {
           {/* Fiduciary Footnote */}
           <div className="text-[10px] text-center text-slate-400 dark:text-slate-500 pt-4 border-t border-slate-100 dark:border-slate-800">
             This passbook statement is generated from immutable double-entry ledger records of the
-            Ethiopian Women's Multipurpose Cooperative ERP. Certified compliant under Ethiopian
-            Cooperative Societies Proclamation and standard chart of accounts.
+            Ethiopian Women’s Multipurpose Cooperative ERP.
           </div>
         </div>
       ) : null}

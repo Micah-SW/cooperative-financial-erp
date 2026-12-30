@@ -1,7 +1,7 @@
 import { apiClient } from './client';
 
 export type MeetingType = 'REGULAR_BOARD' | 'EXTRAORDINARY_BOARD' | 'ANNUAL_GENERAL_ASSEMBLY';
-export type MeetingStatus = 'SCHEDULED' | 'IN_SESSION' | 'ADJOURNED' | 'MINUTES_APPROVED' | 'PUBLISHED';
+export type MeetingStatus = 'DRAFT' | 'APPROVED' | 'PUBLISHED';
 export type ResolutionCategory =
   | 'POLICY_AMENDMENT'
   | 'BUDGET_APPROVAL'
@@ -9,7 +9,7 @@ export type ResolutionCategory =
   | 'CAPITAL_PROJECT'
   | 'UBR_RESOLUTION'
   | 'OFFICER_APPOINTMENT';
-export type ResolutionStatus = 'ADOPTED' | 'SUPERSEDED' | 'RESCINDED';
+export type ResolutionStatus = 'ADOPTED' | 'REJECTED' | 'RESCINDED';
 
 export interface BoardMeeting {
   id: string;

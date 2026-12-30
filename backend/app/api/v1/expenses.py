@@ -2,6 +2,8 @@ import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import func, select
+from app.models.expense import Expense
 
 from app.core.dependencies import get_current_user, get_db, require_role
 from app.core.enums import ExpenseCategory, UserRole
@@ -17,6 +19,23 @@ from app.schemas.expense import (
 from app.services.expense_service import expense_service
 
 router = APIRouter()
+
+
+@router.get("/summary")
+async def summary(category: ExpenseCategory | None = None, db: AsyncSession = Depends(get_db)):
+    """All vouchers in the selected category across the entire register."""
+    paid = Expense.status == "DISBURSED"
+    query = select(
+        func.count().filter(Expense.status == "SUBMITTED"),
+        func.count().filter(Expense.status == "APPROVED"),
+        func.count().filter(paid),
+        func.sum(Expense.amount).filter(paid),
+    )
+    if category:
+        query = query.where(Expense.category == category.value)
+    values = (await db.execute(query)).one()
+    return {"pendingCount": values[0], "approvedCount": values[1], "disbursedCount": values[2],
+            "totalDisbursed": f"{values[3] or 0:.2f}"}
 
 
 @router.get("", response_model=PaginatedResult[ExpenseResponse])

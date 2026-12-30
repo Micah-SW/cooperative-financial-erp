@@ -1,143 +1,153 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, type FormEvent } from 'react';
+import { Navigate } from 'react-router-dom';
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Globe2,
+  LockKeyhole,
+  UserRound,
+  LoaderCircle,
+  CircleHelp,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Button, Card, CardContent, FormField, Alert } from '../components/ui';
-import { getErrorMessage } from '../api/client';
-import { Lock, User } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+import './login.css';
 
-export const LoginPage: React.FC = () => {
-  const navigate = useNavigate();
-  const { login } = useAuth();
+export function LoginPage() {
+  const { login, isAuthenticated } = useAuth();
+  const { language, toggleLanguage } = useLanguage();
+  const am = language === 'am';
+  const [challenge, setChallenge] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (isAuthenticated) return <Navigate replace to="/dashboard" />;
 
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('Admin@123456');
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setIsLoading(true);
-
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const data = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
     try {
-      await login({ username, password });
-      navigate('/dashboard', { replace: true });
-    } catch (err: unknown) {
-      setError(getErrorMessage(err));
+      await login({
+        username: String(data.get('username')).trim(),
+        password: String(data.get('password')),
+        second_factor: challenge ? String(data.get('factor')).trim() : undefined,
+      });
+    } catch (err) {
+      const response = (
+        err as { response?: { status: number; data?: { detail?: { error_code?: string } } } }
+      ).response;
+      if (response?.data?.detail?.error_code === 'MFA_REQUIRED') {
+        setChallenge(true);
+        setVisible(false);
+        if (challenge) setError(am ? 'ኮዱን ያረጋግጡ።' : 'Check your code and try again.');
+        return;
+      }
+      const status = response?.status;
+      setError(
+        !status || status >= 500
+          ? am
+            ? 'አገልግሎቱ አልተገኘም። እንደገና ይሞክሩ።'
+            : 'Cannot reach the service. Please try again shortly.'
+          : status === 429
+            ? am
+              ? 'ቆይተው ይሞክሩ።'
+              : 'Too many attempts. Please wait before trying again.'
+            : am
+              ? 'መግባት አልተቻለም። መረጃዎን ያረጋግጡ።'
+              : 'Sign-in failed. Check your username and password.',
+      );
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
-  };
-
-  const handleQuickLogin = (user: string, pass: string) => {
-    setUsername(user);
-    setPassword(pass);
-  };
+  }
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="mx-auto h-14 w-14 rounded-2xl bg-emerald-600 flex items-center justify-center text-white text-2xl font-bold shadow-lg shadow-emerald-900/50">
-          ሴ
+    <main className="signin">
+      <div className="highlands">
+        <div className="wordmark">
+          <img src="/mark.svg" width="54" height="54" alt="" />
+          <div>
+            Ethiopian Women’s<span>Multipurpose Cooperative</span>
+          </div>
         </div>
-        <h2 className="mt-4 text-2xl font-bold tracking-tight text-white">
-          የኢትዮጵያ ሴቶች ህብረት ሥራ ማህበር
-        </h2>
-        <p className="mt-1 text-sm text-emerald-400 font-medium">
-          Ethiopian Women's Multipurpose Cooperative ERP
-        </p>
       </div>
-
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
-        <Card className="border-slate-800 shadow-2xl bg-white/95 backdrop-blur-md">
-          <CardContent className="pt-6 pb-6 px-6">
-            {error && (
-              <Alert variant="error" className="mb-5" onDismiss={() => setError(null)}>
-                {error}
-              </Alert>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <FormField label="Username or Email" required>
-                <div className="relative rounded-lg shadow-sm">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                    <User className="h-4 w-4 text-gray-400" />
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="e.g. admin"
-                    className="block w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
-                </div>
-              </FormField>
-
-              <FormField label="Password" required>
-                <div className="relative rounded-lg shadow-sm">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                    <Lock className="h-4 w-4 text-gray-400" />
-                  </div>
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="block w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
-                </div>
-              </FormField>
-
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full mt-2 py-2.5"
-                isLoading={isLoading}
-              >
-                Sign In to ERP Portal
-              </Button>
-            </form>
-
-            <div className="mt-6 pt-5 border-t border-gray-100 text-center">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2.5">
-                Quick Role Access (Dev Credentials)
-              </p>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('admin', 'Admin@123456')}
-                  className="px-2.5 py-1.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-medium transition-colors"
-                >
-                  Admin Desk
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('officer1', 'Officer@123456')}
-                  className="px-2.5 py-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium transition-colors"
-                >
-                  Officer Desk
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('cashier1', 'Cashier@123456')}
-                  className="px-2.5 py-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium transition-colors"
-                >
-                  Cashier Desk
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('auditor1', 'Auditor@123456')}
-                  className="px-2.5 py-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium transition-colors"
-                >
-                  Auditor Desk
-                </button>
+      <section>
+        <button className="locale" onClick={toggleLanguage}>
+          <Globe2 size={17} />
+          {am ? 'English' : 'አማርኛ'}
+        </button>
+        <form onSubmit={submit}>
+          <div className="eyebrow">{am ? 'የማህበሩ መግቢያ' : 'Cooperative ERP'}</div>
+          <h1>{am ? 'እንኳን ደህና መጡ' : 'Welcome back'}</h1>
+          <p>{am ? 'ወደ ሥራ ቦታዎ ለመግባት ይግቡ።' : 'Sign in to your cooperative workspace.'}</p>
+          {error && <p role="alert">{error}</p>}
+          <label htmlFor="username">{am ? 'የተጠቃሚ ስም' : 'Username'}</label>
+          <div className="credential">
+            <UserRound size={19} />
+            <input
+              name="username"
+              id="username"
+              required
+              pattern=".*\S.*"
+              autoComplete="username"
+              placeholder={am ? 'የተጠቃሚ ስምዎን ያስገቡ' : 'Enter your username'}
+            />
+          </div>
+          <label htmlFor="password">{am ? 'የይለፍ ቃል' : 'Password'}</label>
+          <div className="credential">
+            <LockKeyhole size={18} />
+            <input
+              type={visible ? 'text' : 'password'}
+              name="password"
+              id="password"
+              required
+              autoComplete="current-password"
+              placeholder={am ? 'የይለፍ ቃልዎን ያስገቡ' : 'Enter your password'}
+            />
+            <button
+              type="button"
+              aria-label={visible ? (am ? 'ደብቅ' : 'Hide password') : am ? 'አሳይ' : 'Show password'}
+              onClick={() => setVisible(!visible)}
+            >
+              {visible ? <EyeOff size={19} /> : <Eye size={19} />}
+            </button>
+          </div>
+          {challenge && (
+            <>
+              <label htmlFor="factor">{am ? 'የማረጋገጫ ኮድ' : 'Authenticator or recovery code'}</label>
+              <div className="credential">
+                <LockKeyhole size={18} />
+                <input
+                  autoFocus
+                  required
+                  name="factor"
+                  id="factor"
+                  maxLength={32}
+                  autoComplete="one-time-code"
+                />
               </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+            </>
+          )}
+          <button className="enter" disabled={busy}>
+            {am ? 'ይግቡ' : 'Sign in'}
+            {busy ? <LoaderCircle size={19} className="animate-spin" /> : <ArrowRight size={19} />}
+          </button>
+          <details>
+            <summary>
+              <CircleHelp size={16} />
+              {am ? 'እርዳታ ይፈልጋሉ?' : 'Need help signing in?'}
+            </summary>
+            {am
+              ? 'የይለፍ ቃልዎን ለመቀየር የማህበሩን አስተዳዳሪ ያነጋግሩ።'
+              : 'Check Caps Lock and use your assigned username. Contact the cooperative administrator for account access or a password reset.'}
+          </details>
+        </form>
+        <footer lang="am">የኢትዮጵያ ሴቶች ህብረት ሥራ ማህበር</footer>
+      </section>
+    </main>
   );
-};
+}

@@ -59,6 +59,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     global app_start_time
     app_start_time = datetime.now(UTC)
     settings.validate_production_settings()
+    from app.core.mfa_storage import keyring
+    keyring()
     logger.info(
         "Starting up %s [env=%s, v=%s]",
         settings.APP_NAME,
@@ -134,7 +136,7 @@ async def authentication_handler(request: Request, exc: AuthenticationError) -> 
         content={
             "detail": {
                 "message": exc.message,
-                "error_code": "UNAUTHORIZED",
+                "error_code": exc.error_code,
                 "field_errors": {},
             }
         },

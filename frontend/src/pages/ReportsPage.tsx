@@ -12,7 +12,7 @@ import {
   Card,
   CardContent,
   Badge,
-  KpiCard,
+
   MoneyDisplay,
   LoadingSpinner,
   Alert,
@@ -30,7 +30,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
-import { formatMoney } from '../utils/currency';
+
 import { formatDualDate } from '../utils/ethiopianDate';
 
 export const ReportsPage: React.FC = () => {
@@ -110,17 +110,17 @@ export const ReportsPage: React.FC = () => {
   useEffect(() => {
     async function fetchMembers() {
       try {
-        const res = await membersApi.listMembers({ per_page: 150 });
+        const res = await membersApi.directory();
         setMembers(res.items);
-        if (res.items.length > 0 && !selectedMemberId) {
-          setSelectedMemberId(res.items[0].id);
+        if (res.items.length > 0) {
+          setSelectedMemberId(id => id || res.items[0].id);
         }
       } catch {
-        // Silently handled
+        setStmtError('Member directory unavailable.');
       }
     }
-    fetchMembers();
-  }, [selectedMemberId]);
+    if (activeTab === 'statement') fetchMembers();
+  }, [activeTab]);
 
   // Load Member Statement
   const loadStatement = useCallback(async () => {
@@ -155,10 +155,10 @@ export const ReportsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
             <FileBarChart2 className="h-6 w-6 text-emerald-600" />
-            Authoritative Financial Reporting
+            Financial reports
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Audited General Ledger statements, debits == credits equilibrium verification, and member compliance
+            Review ledger balances, income and member activity.
           </p>
         </div>
 
@@ -167,42 +167,9 @@ export const ReportsPage: React.FC = () => {
         </Button>
       </div>
 
-      {/* Reporting Overview KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
-        <KpiCard
-          title="Trial Balance Equilibrium"
-          value={trialBalance ? (trialBalance.is_balanced ? 'BALANCED' : 'UNBALANCED') : 'Dr == Cr'}
-          icon={Scale}
-          variant={trialBalance?.is_balanced ? 'primary' : 'default'}
-          subtitle={trialBalance ? `Debits: ${formatMoney(trialBalance.total_debits)}` : 'Double-entry integrity check'}
-        />
-        <KpiCard
-          title="Debits == Credits Balance"
-          value={trialBalance?.is_balanced ? '100% Equilibrium' : 'Verified Balanced'}
-          icon={CheckCircle2}
-          variant="default"
-          subtitle="Cooperative Law 985 compliant"
-        />
-        <KpiCard
-          title="Income & Expense Net"
-          value={incomeStatement?.total_revenue ? formatMoney(incomeStatement.total_revenue) : 'GL 4000 Revenue'}
-          icon={TrendingUp}
-          variant="default"
-          subtitle="Audited operating surplus"
-        />
-        <KpiCard
-          title="Member Compliance Rate"
-          value={compliance ? `${compliance.compliant_count} / ${compliance.total_members}` : 'Prompt Standing'}
-          icon={Users}
-          variant="success"
-          subtitle="Monthly dues collection status"
-        />
-      </div>
-
-
       {/* Tabs Navigation (Hidden on print) */}
       <div className="border-b border-gray-200 print:hidden">
-        <nav className="flex space-x-6">
+        <nav className="flex space-x-6 overflow-x-auto">
           <button
             onClick={() => setActiveTab('tb')}
             className={`py-3 text-sm font-semibold border-b-2 flex items-center gap-2 transition-colors ${
@@ -236,7 +203,7 @@ export const ReportsPage: React.FC = () => {
             }`}
           >
             <Users className="h-4 w-4" />
-            Member Compliance (Prompt / Arrears)
+            Scheduled dues
           </button>
 
           <button
@@ -248,7 +215,7 @@ export const ReportsPage: React.FC = () => {
             }`}
           >
             <ShieldCheck className="h-4 w-4" />
-            Member GL Statement (100% Reconciled)
+            Member statement
           </button>
         </nav>
       </div>
@@ -515,7 +482,7 @@ export const ReportsPage: React.FC = () => {
           {compError && <Alert variant="error">{compError}</Alert>}
 
           {compLoading ? (
-            <LoadingSpinner size="lg" text="Auditing member prompt payment compliance..." />
+            <LoadingSpinner size="lg" text="Loading dues…" />
           ) : compliance ? (
             <div className="space-y-5">
               {/* Compliance Stat Cards */}
@@ -531,25 +498,26 @@ export const ReportsPage: React.FC = () => {
 
                 <Card className="border-l-4 border-l-emerald-600">
                   <CardContent className="p-5">
-                    <span className="text-xs uppercase font-bold text-emerald-700">Prompt Payers (Compliant)</span>
+                    <span className="text-xs uppercase font-bold text-emerald-700">Dues covered</span>
                     <div className="text-2xl font-bold text-emerald-800 mt-1 font-mono">
                       {compliance.compliant_count} Members
                     </div>
-                    <p className="text-xs text-emerald-600 mt-1">100% on schedule</p>
+                    <p className="text-xs text-emerald-600 mt-1">Verified payments cover all due cycles</p>
                   </CardContent>
                 </Card>
 
                 <Card className="border-l-4 border-l-rose-600">
                   <CardContent className="p-5">
-                    <span className="text-xs uppercase font-bold text-rose-700">Members in Arrears</span>
+                    <span className="text-xs uppercase font-bold text-rose-700">Outstanding dues</span>
                     <div className="text-2xl font-bold text-rose-800 mt-1 font-mono">
                       {compliance.arrears_count} Members
                     </div>
-                    <p className="text-xs text-rose-600 mt-1">Outstanding dues</p>
+                    <p className="text-xs text-rose-600 mt-1">At least one unpaid cycle</p>
                   </CardContent>
                 </Card>
               </div>
 
+              <p className="text-sm">Verified payments cover the oldest scheduled dues first, starting at enrollment. This view excludes future cycles and applies no penalties.</p>
               {/* Compliance Table */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
                 <table className="w-full text-left text-xs text-gray-700">
@@ -557,10 +525,10 @@ export const ReportsPage: React.FC = () => {
                     <tr>
                       <th className="px-5 py-3">Member #</th>
                       <th className="px-5 py-3">Full Legal Name</th>
-                      <th className="px-5 py-3 text-center">Compliance Status</th>
+                      <th className="px-5 py-3 text-center">Coverage</th>
                       <th className="px-5 py-3 text-center">Cycles Paid</th>
-                      <th className="px-5 py-3 text-center">Arrears Count</th>
-                      <th className="px-5 py-3 text-right">Total Contributed (ETB)</th>
+                      <th className="px-5 py-3 text-center">Unpaid cycles</th>
+                      <th className="px-5 py-3 text-right">Verified payments</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 font-mono">
@@ -571,13 +539,13 @@ export const ReportsPage: React.FC = () => {
                         </td>
                         <td className="px-5 py-3 font-medium text-gray-900">{m.full_name}</td>
                         <td className="px-5 py-3 text-center font-sans">
-                          {m.prompt_payer ? (
+                          {!m.cycles_due ? <span>No cycles due</span> : m.prompt_payer ? (
                             <Badge variant="success" className="text-[10px]">
-                              PROMPT PAYER
+                              COVERED
                             </Badge>
                           ) : (
                             <Badge variant="danger" className="text-[10px]">
-                              IN ARREARS
+                              OUTSTANDING
                             </Badge>
                           )}
                         </td>
@@ -641,7 +609,7 @@ export const ReportsPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-semibold bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">
-                  <ShieldCheck className="h-4 w-4" /> 100% Reconciled to GL 2010 & 3010
+                  <ShieldCheck className="h-4 w-4" /> Current holdings
                 </div>
               </div>
 

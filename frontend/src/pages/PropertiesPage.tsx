@@ -1,3 +1,4 @@
+import { useLanguage } from '../context/LanguageContext';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -23,6 +24,7 @@ import { getErrorMessage } from '../api/client';
 import { formatMoney } from '../utils/currency';
 
 export const PropertiesPage: React.FC = () => {
+  const { language } = useLanguage();
   const navigate = useNavigate();
   const { user } = useAuth();
   const canManage =
@@ -107,10 +109,10 @@ export const PropertiesPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
             <Building2 className="h-6 w-6 text-emerald-600" />
-            Commercial Properties & Rental Operations
+            {language === 'am' ? 'ንብረቶች' : 'Properties'}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Cooperative commercial real estate assets, tenant leases, and UBR-3 union revenue segregation
+            {language === 'am' ? 'በእያንዳንዱ ሕንፃ የተከራዩና ክፍት ቦታዎችን ይመልከቱ።' : 'Review occupancy and available units across buildings.'}
           </p>
         </div>
 
@@ -129,7 +131,7 @@ export const PropertiesPage: React.FC = () => {
       {error && <Alert variant="error">{error}</Alert>}
 
       {/* Institutional KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title="Total Commercial Properties"
           value={kpis.totalProperties}

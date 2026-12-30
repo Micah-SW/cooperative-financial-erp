@@ -8,10 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.enums import AuditAction, ExpenseCategory, JournalEntryType
 from app.core.exceptions import (
     AuthorizationError,
+    BusinessValidationError,
     InvalidStateTransitionError,
     NotFoundError,
 )
 from app.core.pagination import PaginatedResult, paginate
+from app.models.bank_account import BankAccount
 from app.models.expense import Expense
 from app.models.fund import Fund
 from app.models.project import Project
@@ -64,37 +66,16 @@ class ExpenseService:
         user_id: uuid.UUID,
         ip_address: str | None = None,
     ) -> Expense:
-        # If fund_id supplied, ensure fund exists in DB to prevent foreign key errors
-        if data.fund_id:
-            f_stmt = select(Fund).where(Fund.id == data.fund_id)
-            fund = (await db.execute(f_stmt)).scalar_one_or_none()
-            if not fund:
-                fund = Fund(
-                    id=data.fund_id,
-                    name=f"Fund-{str(data.fund_id)[:8]}",
-                    fund_type="OPERATING",
-                    description="Auto-registered expense fund",
-                    current_balance=data.amount * 10,
-                    is_active=True,
-                )
-                db.add(fund)
-                await db.flush()
-
-        # If project_id supplied, ensure project exists in DB
         if data.project_id:
-            p_stmt = select(Project).where(Project.id == data.project_id)
-            project = (await db.execute(p_stmt)).scalar_one_or_none()
+            project = await db.get(Project, data.project_id)
             if not project:
-                project = Project(
-                    id=data.project_id,
-                    name=f"Project-{str(data.project_id)[:8]}",
-                    budget=data.amount * 10,
-                    status="UNDER_CONSTRUCTION",
-                    start_date=date.today(),
-                    created_by=user_id,
-                )
-                db.add(project)
-                await db.flush()
+                raise BusinessValidationError("Select an existing project.")
+            if project.fund_id and data.fund_id != project.fund_id:
+                raise BusinessValidationError("Use the fund linked to this project.")
+        if data.fund_id:
+            fund = await db.get(Fund, data.fund_id)
+            if not fund or not fund.is_active:
+                raise BusinessValidationError("Choose an existing active fund.")
 
         category_str = data.category if isinstance(data.category, str) else data.category.value
         voucher_no = f"EXP-{uuid.uuid4().hex[:8].upper()}"
@@ -145,7 +126,7 @@ class ExpenseService:
         notes: str | None = None,
         ip_address: str | None = None,
     ) -> Expense:
-        stmt = select(Expense).where(Expense.id == expense_id)
+        stmt = select(Expense).where(Expense.id == expense_id).with_for_update()
         expense = (await db.execute(stmt)).scalar_one_or_none()
         if not expense:
             raise NotFoundError(f"Expense '{expense_id}' not found.")
@@ -184,13 +165,30 @@ class ExpenseService:
         data: ExpenseDisburseRequest | None = None,
         ip_address: str | None = None,
     ) -> Expense:
-        stmt = select(Expense).where(Expense.id == expense_id)
+        stmt = select(Expense).where(Expense.id == expense_id).with_for_update()
         expense = (await db.execute(stmt)).scalar_one_or_none()
         if not expense:
             raise NotFoundError(f"Expense '{expense_id}' not found.")
 
         if expense.status != "APPROVED":
             raise InvalidStateTransitionError("Expense", expense.status, "DISBURSED")
+
+        project = None
+        if expense.project_id:
+            project = await db.get(Project, expense.project_id, with_for_update=True, populate_existing=True)
+            if not project or project.spent + expense.amount > project.budget:
+                raise BusinessValidationError("Expense exceeds the remaining project budget.")
+            if project.fund_id and project.fund_id != expense.fund_id:
+                raise BusinessValidationError("The approved project and funding source no longer match.")
+        fund = None
+        if expense.fund_id:
+            fund = await db.get(Fund, expense.fund_id, with_for_update=True, populate_existing=True)
+            if not fund or not fund.is_active or fund.current_balance < expense.amount:
+                raise BusinessValidationError("Insufficient available fund balance.")
+        if data and data.bank_account_id:
+            bank = await db.get(BankAccount, data.bank_account_id)
+            if not bank or not bank.is_active:
+                raise BusinessValidationError("Choose an active bank account.")
 
         # Automatic balanced journal entry:
         # If project_id attached -> Dr 1050 Mall Project Asset, Cr 1010 Bank / Cash Control
@@ -223,7 +221,8 @@ class ExpenseService:
                     account_code="1010",
                     debit=Decimal("0.00"),
                     credit=expense.amount,
-                    description="Bank disbursement",
+                    bank_account_id=data.bank_account_id if data else None,
+                    description=f"Bank disbursement {data.bank_reference or ''}" if data else "Bank disbursement",
                 ),
             ],
         )
@@ -231,20 +230,10 @@ class ExpenseService:
             db, data=entry_payload, user_id=user_id, ip_address=ip_address
         )
 
-        # Update Project spent if project attached
-        if expense.project_id:
-            p_stmt = select(Project).where(Project.id == expense.project_id)
-            project = (await db.execute(p_stmt)).scalar_one_or_none()
-            if project:
-                project.spent += expense.amount
-
-        # Update Fund balance if fund attached
-        if expense.fund_id:
-            f_stmt = select(Fund).where(Fund.id == expense.fund_id)
-            fund = (await db.execute(f_stmt)).scalar_one_or_none()
-            if fund:
-                fund.current_balance = max(Decimal("0.00"), fund.current_balance - expense.amount)
-
+        if project:
+            project.spent += expense.amount
+        if fund:
+            fund.current_balance -= expense.amount
         expense.status = "DISBURSED"
         expense.disbursed_by = user_id
         expense.disbursed_at = datetime.now(UTC)
@@ -277,7 +266,7 @@ class ExpenseService:
         user_id: uuid.UUID,
         ip_address: str | None = None,
     ) -> Expense:
-        stmt = select(Expense).where(Expense.id == expense_id)
+        stmt = select(Expense).where(Expense.id == expense_id).with_for_update()
         expense = (await db.execute(stmt)).scalar_one_or_none()
         if not expense:
             raise NotFoundError(f"Expense '{expense_id}' not found.")

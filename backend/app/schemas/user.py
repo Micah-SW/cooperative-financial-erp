@@ -23,10 +23,12 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
+    member_number: str | None = Field(default=None, min_length=1, max_length=20)
     password: str = Field(min_length=8, description="Initial plain text password")
 
 
 class UserUpdate(BaseModel):
+    member_number: str | None = Field(default=None, min_length=1, max_length=20)
     email: str | None = Field(default=None, pattern=EMAIL_REGEX, max_length=255)
     full_name: str | None = Field(default=None, min_length=1, max_length=100)
     role: UserRole | None = Field(default=None)
@@ -52,5 +54,7 @@ class UserResponse(BaseModel):
     full_name: str
     role: UserRole
     is_active: bool
+    member_id: uuid.UUID | None = None
+    is_mfa_enabled: bool = False
     last_login: datetime | None = None
     created_at: datetime

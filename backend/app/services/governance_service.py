@@ -158,6 +158,9 @@ class GovernanceService:
                 f"({meeting.quorum_percentage}% < 67.00%). Cannot adopt resolutions without legal quorum."
             )
 
+        if resolution_in.votes_in_favor + resolution_in.votes_against + resolution_in.votes_abstained > meeting.members_present_count:
+            raise ValidationError("Recorded votes cannot exceed meeting attendance.")
+
         # Check duplicate resolution number
         dup_stmt = select(BoardResolution).where(BoardResolution.resolution_number == resolution_in.resolution_number)
         if (await db.execute(dup_stmt)).scalar_one_or_none():

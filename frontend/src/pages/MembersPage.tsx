@@ -1,14 +1,15 @@
+import { useLanguage } from '../context/LanguageContext';
+import { csvText } from '../utils/csv';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { membersApi, reportsApi } from '../api';
+import { membersApi } from '../api';
 import {
   MemberCreate,
   MemberStatus,
   MemberSummary,
   PaginatedResult,
-  MemberComplianceReport,
 } from '../types';
 import {
   Button,
@@ -18,17 +19,14 @@ import {
   Modal,
   FormField,
   DualDatePicker,
-  KpiCard,
   Alert,
 } from '../components/ui';
 import {
   UserPlus,
   Eye,
   Users,
-  UserCheck,
-  AlertTriangle,
+
   FileSpreadsheet,
-  Coins,
   ShieldCheck,
   RefreshCw,
 } from 'lucide-react';
@@ -37,6 +35,7 @@ import { formatMoney } from '../utils/currency';
 import { formatDualDate } from '../utils/ethiopianDate';
 
 export const MembersPage: React.FC = () => {
+  const { language } = useLanguage();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -50,9 +49,7 @@ export const MembersPage: React.FC = () => {
     per_page: 25,
     pages: 1,
   });
-  const [complianceReport, setComplianceReport] = useState<MemberComplianceReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingCompliance, setIsLoadingCompliance] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Filters & Sorting
@@ -76,25 +73,14 @@ export const MembersPage: React.FC = () => {
     address: '',
     date_joined: new Date().toISOString().split('T')[0],
     notes: '',
-    admission_fee_paid: true,
-    share_pledge_confirmed: true,
+    admission_fee_paid: false,
+    share_pledge_confirmed: false,
   });
 
-  // Load compliance metrics (for KPI strip)
-  const loadCompliance = useCallback(async () => {
-    setIsLoadingCompliance(true);
-    try {
-      const rep = await reportsApi.getMemberComplianceReport();
-      setComplianceReport(rep);
-    } catch {
-      // Non-blocking for the members table
-    } finally {
-      setIsLoadingCompliance(false);
-    }
-  }, []);
-
   // Load member list
+  const latest = React.useRef(0);
   const loadMembers = useCallback(async () => {
+    const request = ++latest.current;
     setIsLoading(true);
     setError(null);
     try {
@@ -104,11 +90,11 @@ export const MembersPage: React.FC = () => {
         status: statusFilter ? statusFilter : undefined,
         search: search.trim() ? search.trim() : undefined,
       });
-      setMembersData(res);
+      if (request === latest.current) setMembersData(res);
     } catch (err: unknown) {
-      setError(getErrorMessage(err));
+      if (request === latest.current) setError(getErrorMessage(err));
     } finally {
-      setIsLoading(false);
+      if (request === latest.current) setIsLoading(false);
     }
   }, [currentPage, statusFilter, search]);
 
@@ -116,9 +102,7 @@ export const MembersPage: React.FC = () => {
     loadMembers();
   }, [loadMembers]);
 
-  useEffect(() => {
-    loadCompliance();
-  }, [loadCompliance]);
+
 
   // Client-side sort on current items
   const sortedMembers = useMemo(() => {
@@ -222,11 +206,10 @@ export const MembersPage: React.FC = () => {
         address: '',
         date_joined: new Date().toISOString().split('T')[0],
         notes: '',
-        admission_fee_paid: true,
-        share_pledge_confirmed: true,
+        admission_fee_paid: false,
+        share_pledge_confirmed: false,
       });
       loadMembers();
-      loadCompliance();
     } catch (err: unknown) {
       setAdmissionError(getErrorMessage(err));
     } finally {
@@ -234,13 +217,13 @@ export const MembersPage: React.FC = () => {
     }
   };
 
-  // Export CSV
+  // Export all members
   const handleExportCSV = async () => {
     setIsExporting(true);
     try {
       // Fetch full directory for complete export
-      const full = await membersApi.listMembers({ per_page: 500 });
-      const records = full.items.length > 0 ? full.items : membersData.items;
+      const full = await membersApi.directory();
+      const records = full.items;
 
       const headers = [
         'Member Number',
@@ -250,21 +233,19 @@ export const MembersPage: React.FC = () => {
         'Date Joined (Gregorian)',
         'Date Joined (Ethiopian)',
         'Registered Shares',
-        'Share Par Value (ETB)',
         'Total Share Value (ETB)',
       ];
 
       const csvRows = records.map((m) => {
         const ethDual = formatDualDate(m.date_joined);
         return [
-          `"${m.member_number}"`,
-          `"${m.full_name.replace(/"/g, '""')}"`,
-          `"${m.phone}"`,
+          csvText(m.member_number),
+          csvText(m.full_name),
+          csvText(m.phone),
           `"${m.status}"`,
           `"${m.date_joined}"`,
           `"${ethDual.replace(/"/g, '""')}"`,
           m.current_share_count,
-          '5000.00',
           `"${m.current_share_value}"`,
         ].join(',');
       });
@@ -294,17 +275,6 @@ export const MembersPage: React.FC = () => {
       setIsExporting(false);
     }
   };
-
-  // Calculated KPI aggregates
-  const totalRegistered = membersData.total;
-  const activeMembersCount = complianceReport
-    ? complianceReport.compliant_count
-    : membersData.items.filter((m) => m.status === 'ACTIVE').length;
-  const totalShareCapitalValue = useMemo(() => {
-    // Each registered shareholder holds 12 shares @ ETB 5,000 = ETB 60,000 baseline
-    return (totalRegistered * 60000).toFixed(2);
-  }, [totalRegistered]);
-  const arrearsCount = complianceReport?.arrears_count ?? 0;
 
   // Table Columns
   const columns: Column<MemberSummary>[] = [
@@ -435,10 +405,10 @@ export const MembersPage: React.FC = () => {
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                Member Directory & Shareholder Registry
-              </h1>
+            {language === 'am' ? 'አባላት' : 'Members'}
+          </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                Official institutional roster of {membersData.total} women shareholders • General Ledger Account 3010
+                {membersData.total} matching records
               </p>
             </div>
           </div>
@@ -453,7 +423,7 @@ export const MembersPage: React.FC = () => {
             aria-label="Export member directory to CSV"
           >
             <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-            Export CSV
+            Export all members
           </Button>
 
           <Button
@@ -461,7 +431,6 @@ export const MembersPage: React.FC = () => {
             size="sm"
             onClick={() => {
               loadMembers();
-              loadCompliance();
             }}
             className="p-2"
             title="Refresh Directory"
@@ -485,50 +454,6 @@ export const MembersPage: React.FC = () => {
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
-
-      {/* Institutional KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard
-          title="Total Registered Members"
-          value={totalRegistered}
-          subtitle="100% KYC enrolled in registry"
-          icon={Users}
-          variant="primary"
-          badgeText="Registry"
-          badgeVariant="primary"
-          isLoading={isLoading && membersData.items.length === 0}
-        />
-        <KpiCard
-          title="Active Shareholders"
-          value={activeMembersCount}
-          subtitle={`${Math.round((activeMembersCount / (totalRegistered || 1)) * 100)}% in good operational standing`}
-          icon={UserCheck}
-          variant="success"
-          badgeText="Good Standing"
-          badgeVariant="success"
-          isLoading={isLoadingCompliance}
-        />
-        <KpiCard
-          title="Total Share Capital (GL 3010)"
-          value={formatMoney(totalShareCapitalValue)}
-          subtitle="12 baseline shares @ ETB 5,000 / member"
-          icon={Coins}
-          variant="accent"
-          badgeText="Account 3010"
-          badgeVariant="primary"
-          isLoading={isLoading && membersData.items.length === 0}
-        />
-        <KpiCard
-          title="Members in Overdue Arrears"
-          value={arrearsCount}
-          subtitle="Monthly cycle payment review"
-          icon={AlertTriangle}
-          variant={arrearsCount > 0 ? 'warning' : 'default'}
-          badgeText={arrearsCount > 0 ? 'Overdue Alert' : 'Compliant'}
-          badgeVariant={arrearsCount > 0 ? 'warning' : 'success'}
-          isLoading={isLoadingCompliance}
-        />
-      </div>
 
       {/* Advanced Status Filter Pills */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-subtle">

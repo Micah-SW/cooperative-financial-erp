@@ -44,6 +44,7 @@ class Settings(BaseSettings):
         default="change-me-to-a-real-secret-key",
         description="Secret key for JWT generation/validation",
     )
+    MFA_KEYS: str = Field(default="", repr=False, description="Comma-separated Fernet keys, newest first")
     JWT_ALGORITHM: str = Field(default="HS256", description="JWT signing algorithm")
     JWT_EXPIRATION_MINUTES: int = Field(
         default=480, description="Access token expiration in minutes"

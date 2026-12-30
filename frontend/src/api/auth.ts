@@ -11,6 +11,8 @@ export const authApi = {
   login: (credentials: LoginRequest): Promise<LoginResponse> =>
     apiPost<LoginResponse>('/auth/login', credentials),
 
+  logout: () => apiPost<MessageResponse>('/auth/logout'),
+
   getMe: (): Promise<UserResponse> =>
     apiGet<UserResponse>('/auth/me'),
 

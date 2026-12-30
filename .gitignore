@@ -52,3 +52,18 @@ frontend/build/
 /storage/
 /backend/storage/
 
+
+frontend/test-results/
+frontend/playwright-report/
+
+# Operational output and private key material
+/backups/
+/backend/backups/
+*.sql.gz
+*.sql.gz.*
+*.dump
+*.backup
+*.pem
+*.pfx
+*.key
+.ruff_cache/

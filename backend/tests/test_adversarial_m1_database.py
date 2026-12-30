@@ -46,7 +46,7 @@ def test_alembic_chain_graph_continuity():
     heads = script.get_heads()
     assert len(heads) == 1, f"Expected exactly 1 migration head, got: {heads}"
     head_rev = heads[0]
-    assert head_rev in ("20261025_0001", "20261026_0001", "20261027_0001", "20261103_0001", "20261103_0002"), f"Expected head to be 20261025_0001, 20261026_0001, 20261027_0001, 20261103_0001, or 20261103_0002, got: {head_rev}"
+    assert head_rev == "20261229_0001"
 
     bases = script.get_bases()
     assert len(bases) == 1, f"Expected exactly 1 migration base, got: {bases}"
@@ -62,8 +62,8 @@ def test_alembic_chain_graph_continuity():
             break
         curr = script.get_revision(curr.down_revision)
 
-    if head_rev == "20261103_0002":
-        expected_chain = ["20261103_0002", "20261103_0001", "20261027_0001", "20261026_0001", "20261025_0001", "20261022_0001", "20261020_0001"]
+    if head_rev == "20261229_0001":
+        expected_chain = ["20261229_0001", "20261103_0002", "20261103_0001", "20261027_0001", "20261026_0001", "20261025_0001", "20261022_0001", "20261020_0001"]
     elif head_rev == "20261103_0001":
         expected_chain = ["20261103_0001", "20261027_0001", "20261026_0001", "20261025_0001", "20261022_0001", "20261020_0001"]
     elif head_rev == "20261027_0001":
@@ -75,7 +75,7 @@ def test_alembic_chain_graph_continuity():
     assert chain == expected_chain, f"Migration chain mismatch: {chain} != {expected_chain}"
 
     # Verify down_revision pointers
-    if head_rev == "20261103_0002":
+    if head_rev == "20261229_0001":
         rev_m8 = script.get_revision("20261103_0002")
         assert rev_m8.down_revision == "20261103_0001"
         rev_m7 = script.get_revision("20261103_0001")

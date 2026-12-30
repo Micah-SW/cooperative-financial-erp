@@ -1,3 +1,6 @@
+import { useLanguage } from '../context/LanguageContext';
+import { BankImport } from '../components/BankImport';
+import { useAuth } from '../context/AuthContext';
 import React, { useEffect, useState, useCallback } from 'react';
 import { bankApi, membersApi, propertiesApi } from '../api';
 import {
@@ -27,18 +30,12 @@ import {
   Alert,
   LoadingSpinner,
 } from '../components/ui';
-import {
-  Landmark,
-  Plus,
-  ArrowRight,
-  ShieldCheck,
-  CheckCircle2,
-  Building2,
-  User,
-} from 'lucide-react';
+import { Landmark, Plus, ArrowRight, ShieldCheck, CheckCircle2, Building2, User } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
 
 export const BankReconciliationPage: React.FC = () => {
+  const { language } = useLanguage();
+  const { user } = useAuth();
   const { toast } = useToast();
   const [bankAccounts, setBankAccounts] = useState<BankAccountResponse[]>([]);
   const [suspenseLines, setSuspenseLines] = useState<SuspenseDepositResponse[]>([]);
@@ -46,10 +43,11 @@ export const BankReconciliationPage: React.FC = () => {
   const [properties, setProperties] = useState<PropertyResponse[]>([]);
 
   const kpis = React.useMemo(() => {
-    const totalSuspenseAmt = suspenseLines.reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
+    const parked = suspenseLines.filter((line) => line.status === 'SUSPENSE');
+    const totalSuspenseAmt = parked.reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
     return {
       suspenseTotal: totalSuspenseAmt.toFixed(2),
-      suspenseCount: suspenseLines.length,
+      suspenseCount: parked.length,
       accountsCount: bankAccounts.length,
     };
   }, [suspenseLines, bankAccounts]);
@@ -93,15 +91,13 @@ export const BankReconciliationPage: React.FC = () => {
       const [accs, susp, mems, props] = await Promise.all([
         bankApi.listBankAccounts(),
         bankApi.listSuspense(),
-        membersApi.listMembers({ per_page: 150 }),
+        membersApi.directory(),
         propertiesApi.listProperties({ per_page: 50 }),
       ]);
       setBankAccounts(accs);
       setSuspenseLines(susp);
       setMembers(mems.items);
       setProperties(props.items);
-      if (mems.items.length > 0) setSelectedMemberId(mems.items[0].id);
-      if (props.items.length > 0) setSelectedPropertyId(props.items[0].id);
     } catch (err: unknown) {
       setError(getErrorMessage(err));
     } finally {
@@ -115,21 +111,22 @@ export const BankReconciliationPage: React.FC = () => {
 
   // Load units when property changes in modal
   useEffect(() => {
-    async function loadUnits() {
-      if (selectedPropertyId) {
-        try {
-          const u = await propertiesApi.listUnits(selectedPropertyId);
-          setUnits(u);
-          if (u.length > 0) {
-            setSelectedUnitId(u[0].id);
-            setTenantName(u[0].tenant_name || '');
-          }
-        } catch {
-          // Handled
-        }
-      }
-    }
-    loadUnits();
+    let active = true;
+    setUnits([]);
+    setSelectedUnitId('');
+    setTenantName('');
+    if (selectedPropertyId)
+      propertiesApi
+        .listUnits(selectedPropertyId)
+        .then((data) => {
+          if (active) setUnits(data);
+        })
+        .catch((error) => {
+          if (active) setReconcileError(getErrorMessage(error));
+        });
+    return () => {
+      active = false;
+    };
   }, [selectedPropertyId]);
 
   const handleParkSubmit = async (e: React.FormEvent) => {
@@ -164,7 +161,13 @@ export const BankReconciliationPage: React.FC = () => {
       setSplitMember(amt.toFixed(2));
       setSplitOperating('0.00');
     }
-    setSlipNumber(`SLIP-${line.bank_reference}`);
+    setSlipNumber('');
+    setReconcileError(null);
+    setReconcileNotes('');
+    setSelectedMemberId('');
+    setSelectedPropertyId('');
+    setSelectedUnitId('');
+    setTenantName('');
     setReconcileModalOpen(true);
   };
 
@@ -204,9 +207,10 @@ export const BankReconciliationPage: React.FC = () => {
     }
   };
 
-
   if (isLoading) {
-    return <LoadingSpinner size="lg" text="Loading bank statement lines and suspense holding ledger..." />;
+    return (
+      <LoadingSpinner size="lg" text="Loading bank statement lines and suspense holding ledger..." />
+    );
   }
 
   return (
@@ -216,33 +220,36 @@ export const BankReconciliationPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
             <Landmark className="h-6 w-6 text-emerald-600" />
-            Bank Statement Reconciliation & Suspense Holding (Account 2090)
+            {language === 'am' ? 'የባንክ ማስታረቂያ' : 'Bank reconciliation'}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Park unidentified inflows to Account 2090, match to member dues or commercial tenants, and post balanced clearing entries
+            {language === 'am'
+              ? 'የባንክ ገቢዎችን ይጫኑና ያልተለዩ ተቀማጮችን ይመርምሩ።'
+              : 'Import credits and investigate unmatched deposits.'}
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          onClick={() => setParkModalOpen(true)}
-          className="gap-2"
-        >
-          <Plus className="h-4 w-4" />
-          Park Unreferenced Inflow
-        </Button>
+        {user?.role !== 'AUDITOR' && (
+          <div className="flex gap-2 flex-wrap">
+            <BankImport accounts={bankAccounts} reload={loadData} />
+            <Button variant="primary" onClick={() => setParkModalOpen(true)} className="gap-2">
+              <Plus className="h-4 w-4" />
+              Park deposit
+            </Button>
+          </div>
+        )}
       </div>
 
       {error && <Alert variant="error">{error}</Alert>}
 
       {/* Institutional KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title="Active Bank Accounts"
           value={kpis.accountsCount}
           icon={Landmark}
           variant="default"
-          subtitle="CBE primary operational accounts"
+          subtitle="Registered bank accounts"
         />
         <KpiCard
           title="Suspense Holding (GL 2090)"
@@ -265,7 +272,6 @@ export const BankReconciliationPage: React.FC = () => {
           variant="success"
           subtitle="Double-entry clearing active"
         />
-
       </div>
 
       {/* Active Bank Accounts Summary */}
@@ -274,38 +280,22 @@ export const BankReconciliationPage: React.FC = () => {
           <Card key={acc.id} className="bg-slate-900 text-white border-slate-800">
             <CardContent className="p-5">
               <div className="flex items-center justify-between text-xs font-semibold text-emerald-400">
-                <span>{acc.bank_name} ({acc.branch})</span>
+                <span>
+                  {acc.bank_name} ({acc.branch})
+                </span>
                 <span className="h-2 w-2 rounded-full bg-emerald-400"></span>
               </div>
-              <div className="text-lg font-bold font-mono tracking-wider mt-2">
-                {acc.account_number}
-              </div>
-              <p className="text-xs text-slate-400 mt-1">
-                Holder: {acc.account_holder}
-              </p>
+              <div className="text-lg font-bold font-mono tracking-wider mt-2">{acc.account_number}</div>
+              <p className="text-xs text-slate-400 mt-1">Holder: {acc.account_holder}</p>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      {/* Account 2090 Suspense Parking Explanation Callout */}
-      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs text-emerald-950 flex items-start gap-3">
-        <ShieldCheck className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
-        <div>
-          <h4 className="font-bold text-sm text-emerald-900">
-            Two-Phase Double-Entry Reconciliation Protocol
-          </h4>
-          <p className="mt-1 leading-relaxed">
-            1. <strong>Phase 1 (Inflow Parking):</strong> Unreferenced bank deposits debit <strong>Account 1010 (Bank/Cash Control)</strong> and credit <strong>Account 2090 (Suspense Account)</strong>.<br />
-            2. <strong>Phase 2 (Slip Resolution):</strong> Matching a suspense record debits <strong>Account 2090</strong> and credits the destination account (e.g. <strong>2010 Savings</strong>, <strong>4010 Operating</strong>, or <strong>4020 Commercial Rental</strong>) with verified deposit slip numbers.
-          </p>
-        </div>
-      </div>
-
       {/* Suspense Records Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Account 2090 Suspense Parking Queue ({suspenseLines.length} Inflows)</CardTitle>
+          <CardTitle>Statement activity ({suspenseLines.length} Inflows)</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -325,7 +315,7 @@ export const BankReconciliationPage: React.FC = () => {
                 {suspenseLines.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-5 py-8 text-center text-gray-400 font-sans">
-                      All bank statement inflows are currently balanced and reconciled.
+                      No statement lines to show.
                     </td>
                   </tr>
                 ) : (
@@ -350,14 +340,22 @@ export const BankReconciliationPage: React.FC = () => {
                         {line.status === 'RECONCILED' ? (
                           <div className="flex items-center gap-1 text-emerald-700 font-medium">
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            To {line.reconciled_to_type || 'Account'} (Slip: {line.resolved_by_slip || 'N/A'})
+                            To {line.reconciled_to_type || 'Account'} (Slip:{' '}
+                            {line.resolved_by_slip || 'N/A'})
                           </div>
                         ) : (
-                          <span className="text-amber-700 font-medium">Parked in 2090</span>
+                          <span className="text-amber-700 font-medium">
+                            {line.status === 'SUSPENSE'
+                              ? 'Parked in 2090'
+                              : line.status === 'MATCHED'
+                                ? 'Allocated'
+                                : 'Awaiting match'}
+                          </span>
                         )}
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        {line.status === 'SUSPENSE' ? (
+                        {line.status === 'SUSPENSE' &&
+                        ['ADMIN', 'OFFICER', 'TREASURER'].includes(user?.role || '') ? (
                           <Button
                             size="sm"
                             variant="primary"
@@ -367,7 +365,7 @@ export const BankReconciliationPage: React.FC = () => {
                             Reconcile <ArrowRight className="h-3 w-3" />
                           </Button>
                         ) : (
-                          <span className="text-gray-400 text-xs">Cleared</span>
+                          <span className="text-gray-400 text-xs">—</span>
                         )}
                       </td>
                     </tr>
@@ -386,7 +384,11 @@ export const BankReconciliationPage: React.FC = () => {
         title="Park Unidentified Bank Inflow (Account 2090)"
         maxWidth="md"
       >
-        {parkError && <Alert variant="error" className="mb-4">{parkError}</Alert>}
+        {parkError && (
+          <Alert variant="error" className="mb-4">
+            {parkError}
+          </Alert>
+        )}
 
         <form onSubmit={handleParkSubmit} className="space-y-4">
           <FormField label="Bank Reference # (Deposit / Check / Telebirr)" required>
@@ -431,11 +433,7 @@ export const BankReconciliationPage: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setParkModalOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setParkModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={parkSubmitting}>
@@ -452,14 +450,20 @@ export const BankReconciliationPage: React.FC = () => {
         title="Resolve & Reconcile Suspense Inflow"
         maxWidth="lg"
       >
-        {reconcileError && <Alert variant="error" className="mb-4">{reconcileError}</Alert>}
+        {reconcileError && (
+          <Alert variant="error" className="mb-4">
+            {reconcileError}
+          </Alert>
+        )}
 
         {reconcileTarget && (
           <form onSubmit={handleReconcileSubmit} className="space-y-4">
             <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl flex items-center justify-between text-xs">
               <div>
                 <span className="text-gray-500 block">Bank Reference:</span>
-                <span className="font-mono font-bold text-gray-900">{reconcileTarget.bank_reference}</span>
+                <span className="font-mono font-bold text-gray-900">
+                  {reconcileTarget.bank_reference}
+                </span>
               </div>
               <div className="text-right">
                 <span className="text-gray-500 block">Inflow Amount:</span>
@@ -487,7 +491,9 @@ export const BankReconciliationPage: React.FC = () => {
                   <User className="h-5 w-5 text-emerald-600 shrink-0" />
                   <div>
                     <p className="text-xs font-bold">Member Monthly Contribution</p>
-                    <p className="text-[11px] text-gray-500 font-normal">Splits to 2010 Savings & 4010 Operating</p>
+                    <p className="text-[11px] text-gray-500 font-normal">
+                      Splits to 2010 Savings & 4010 Operating
+                    </p>
                   </div>
                 </button>
 
@@ -503,7 +509,9 @@ export const BankReconciliationPage: React.FC = () => {
                   <Building2 className="h-5 w-5 text-emerald-600 shrink-0" />
                   <div>
                     <p className="text-xs font-bold">Commercial Property Tenant</p>
-                    <p className="text-[11px] text-gray-500 font-normal">Credits 100% to 4020 Rental Revenue</p>
+                    <p className="text-[11px] text-gray-500 font-normal">
+                      Credits 100% to 4020 Rental Revenue
+                    </p>
                   </div>
                 </button>
               </div>
@@ -519,6 +527,7 @@ export const BankReconciliationPage: React.FC = () => {
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-emerald-500"
                     required
                   >
+                    <option value="">Select member</option>
                     {members.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.member_number} - {m.full_name} ({m.phone})
@@ -529,11 +538,7 @@ export const BankReconciliationPage: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-4">
                   <FormField label="Member Savings (Account 2010)" required>
-                    <MoneyInput
-                      value={splitMember}
-                      onChange={(val) => setSplitMember(val)}
-                      required
-                    />
+                    <MoneyInput value={splitMember} onChange={(val) => setSplitMember(val)} required />
                   </FormField>
                   <FormField label="Operating Fee (Account 4010)" required>
                     <MoneyInput
@@ -554,6 +559,7 @@ export const BankReconciliationPage: React.FC = () => {
                       className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-emerald-500"
                       required
                     >
+                      <option value="">Select property</option>
                       {properties.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
@@ -565,10 +571,14 @@ export const BankReconciliationPage: React.FC = () => {
                   <FormField label="Rental Unit" required>
                     <select
                       value={selectedUnitId}
-                      onChange={(e) => setSelectedUnitId(e.target.value)}
+                      onChange={(e) => {
+                        setSelectedUnitId(e.target.value);
+                        setTenantName(units.find((u) => u.id === e.target.value)?.tenant_name || '');
+                      }}
                       className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-emerald-500"
                       required
                     >
+                      <option value="">Select unit</option>
                       {units.map((u) => (
                         <option key={u.id} value={u.id}>
                           Unit {u.unit_number} (Rent: {u.monthly_rent} ETB)
@@ -613,18 +623,10 @@ export const BankReconciliationPage: React.FC = () => {
             </FormField>
 
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setReconcileModalOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setReconcileModalOpen(false)}>
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                isLoading={reconcileSubmitting}
-              >
+              <Button type="submit" variant="primary" isLoading={reconcileSubmitting}>
                 Clear Account 2090 & Post Journal
               </Button>
             </div>

@@ -16,7 +16,9 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, func
+from calendar import monthrange
+from app.models.bank_account import BankAccount
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -100,7 +102,7 @@ class ProjectMilestoneService:
             raise NotFoundException("Project not found.")
 
         if contract_in.phase_id:
-            ph_stmt = select(ProjectPhase).where(ProjectPhase.id == contract_in.phase_id)
+            ph_stmt = select(ProjectPhase).where(ProjectPhase.id == contract_in.phase_id, ProjectPhase.project_id == project_id)
             if not (await db.execute(ph_stmt)).scalar_one_or_none():
                 raise NotFoundException("Project phase not found.")
 
@@ -147,7 +149,7 @@ class ProjectMilestoneService:
         user_id: uuid.UUID,
     ) -> ProjectMilestone:
         """Define a project milestone with automated retention calculation."""
-        c_stmt = select(ContractorContract).where(ContractorContract.id == contract_id)
+        c_stmt = select(ContractorContract).where(ContractorContract.id == contract_id).with_for_update()
         contract = (await db.execute(c_stmt)).scalar_one_or_none()
         if not contract:
             raise NotFoundException("Contract not found.")
@@ -159,6 +161,11 @@ class ProjectMilestoneService:
         if (await db.execute(dup_stmt)).scalar_one_or_none():
             raise ValidationError(f"Milestone {m_in.milestone_number} already exists for this contract.")
 
+        assigned = await db.scalar(select(func.sum(ProjectMilestone.gross_amount)).where(
+            ProjectMilestone.contract_id == contract_id
+        ))
+        if contract.status != "ACTIVE" or (assigned or 0) + m_in.gross_amount > contract.total_contract_value:
+            raise ValidationError("Milestones require an active contract with sufficient unallocated value.")
         # Math: retention and net payable
         retention_rate = contract.retention_pct / Decimal("100.00")
         retention_amount = (m_in.gross_amount * retention_rate).quantize(Decimal("0.01"))
@@ -199,7 +206,7 @@ class ProjectMilestoneService:
         user_id: uuid.UUID,
     ) -> ProjectMilestone:
         """Certify that a contractor milestone deliverable has passed engineering inspection."""
-        m_stmt = select(ProjectMilestone).where(ProjectMilestone.id == milestone_id)
+        m_stmt = select(ProjectMilestone).where(ProjectMilestone.id == milestone_id).with_for_update()
         milestone = (await db.execute(m_stmt)).scalar_one_or_none()
         if not milestone:
             raise NotFoundException("Milestone not found.")
@@ -249,7 +256,7 @@ class ProjectMilestoneService:
                 selectinload(ProjectMilestone.contract).selectinload(ContractorContract.project),
                 selectinload(ProjectMilestone.contract).selectinload(ContractorContract.phase),
             )
-            .where(ProjectMilestone.id == milestone_id)
+            .where(ProjectMilestone.id == milestone_id).with_for_update()
         )
         milestone = (await db.execute(m_stmt)).scalar_one_or_none()
         if not milestone:
@@ -262,15 +269,17 @@ class ProjectMilestoneService:
         if milestone.status != "CERTIFIED":
             raise ValidationError(f"Milestone must be CERTIFIED before disbursement (current: {milestone.status}).")
 
-        # Ring-Fenced Fund Check: Mall Construction Capital Project Fund
-        mall_fund_id = uuid.UUID("10000000-0000-0000-0000-000000000003")
-        f_stmt = select(Fund).where(Fund.id == mall_fund_id)
-        mall_fund = (await db.execute(f_stmt)).scalar_one_or_none()
-        if mall_fund and mall_fund.current_balance < milestone.net_payable_amount:
-            raise ValidationError(
-                f"Insufficient ring-fenced funds in Mall Construction Fund ({mall_fund.current_balance:.2f}) "
-                f"for net disbursement ({milestone.net_payable_amount:.2f})."
-            )
+        project = await db.get(Project, contract.project_id, with_for_update=True, populate_existing=True)
+        if not project.fund_id or contract.status != "ACTIVE":
+            raise ValidationError("An active contract and linked project fund are required.")
+        if project.spent + milestone.gross_amount > project.budget:
+            raise ValidationError("Payment exceeds the remaining project budget.")
+        phase = None
+        if contract.phase_id:
+            phase = await db.get(ProjectPhase, contract.phase_id, with_for_update=True, populate_existing=True)
+            if phase.project_id != project.id or phase.spent + milestone.gross_amount > phase.budget:
+                raise ValidationError("Check the linked phase and its remaining budget.")
+        fund = await self._fund(db, project.fund_id, bank_account_id, milestone.net_payable_amount)
 
         # Ensure account 2040 exists
         acc_stmt = select(Account).where(Account.code == "2040")
@@ -289,7 +298,7 @@ class ProjectMilestoneService:
                 debit=milestone.gross_amount,
                 credit=Decimal("0.00"),
                 project_id=contract.project_id,
-                fund_id=mall_fund_id,
+                fund_id=fund.id,
                 description=f"Capitalized construction milestone: {milestone.title}",
             ),
             JournalLineInput(
@@ -308,6 +317,8 @@ class ProjectMilestoneService:
             ),
         ]
 
+        if not milestone.retention_amount:
+            del je_lines[1]
         je_in = JournalEntryCreate(
             entry_date=now.date(),
             description=f"Contractor milestone payment: {milestone.title} (Contract {contract.contract_number})",
@@ -319,28 +330,28 @@ class ProjectMilestoneService:
         await ledger_service.post_journal_entry(db, je_in, user_id=approver_id)
 
         # Create ContractorRetention escrow record
-        retention_id = uuid.uuid4()
-        release_due = date(now.year + 1, now.month, min(now.day, 28))
-        retention = ContractorRetention(
-            id=retention_id,
-            contract_id=contract.id,
-            milestone_id=milestone.id,
-            retention_amount=milestone.retention_amount,
-            defect_liability_period_months=12,
-            release_due_date=release_due,
-            status="HELD",
-            notes=f"Retention withheld from milestone {milestone.milestone_number}",
-            created_at=now,
-        )
-        db.add(retention)
+        if milestone.retention_amount:
+            retention_id = uuid.uuid4()
+            release_due = date(now.year + 1, now.month, min(now.day, monthrange(now.year + 1, now.month)[1]))
+            retention = ContractorRetention(
+                id=retention_id,
+                contract_id=contract.id,
+                milestone_id=milestone.id,
+                retention_amount=milestone.retention_amount,
+                defect_liability_period_months=12,
+                release_due_date=release_due,
+                status="HELD",
+                notes=f"Retention withheld from milestone {milestone.milestone_number}",
+                created_at=now,
+            )
+            db.add(retention)
 
         # Update spent tallies
-        contract.project.spent += milestone.gross_amount
-        if contract.phase:
-            contract.phase.spent += milestone.gross_amount
+        project.spent += milestone.gross_amount
+        if phase:
+            phase.spent += milestone.gross_amount
 
-        if mall_fund:
-            mall_fund.current_balance -= milestone.net_payable_amount
+        fund.current_balance -= milestone.net_payable_amount
 
         milestone.status = "DISBURSED"
         milestone.approved_by = approver_id
@@ -360,6 +371,15 @@ class ProjectMilestoneService:
         )
         return milestone
 
+    @staticmethod
+    async def _fund(db, fund_id, bank_id, amount):
+        fund = await db.get(Fund, fund_id, with_for_update=True, populate_existing=True) if fund_id else None
+        if not fund or not fund.is_active or fund.fund_type != "PROJECT" or fund.current_balance < amount:
+            raise ValidationError("Choose a funded, active project fund with sufficient balance.")
+        if not await db.scalar(select(BankAccount.id).where(BankAccount.id == bank_id, BankAccount.is_active.is_(True))):
+            raise ValidationError("Select an active bank account.")
+        return fund
+
     async def release_retention(
         self,
         db: AsyncSession,
@@ -374,7 +394,7 @@ class ProjectMilestoneService:
           - Debit:  2040 Contractor Retention Payable
           - Credit: 1010 Bank / Cash Control
         """
-        r_stmt = select(ContractorRetention).options(selectinload(ContractorRetention.contract)).where(ContractorRetention.id == retention_id)
+        r_stmt = select(ContractorRetention).options(selectinload(ContractorRetention.contract)).where(ContractorRetention.id == retention_id).with_for_update()
         retention = (await db.execute(r_stmt)).scalar_one_or_none()
         if not retention:
             raise NotFoundException("Retention record not found.")
@@ -382,6 +402,10 @@ class ProjectMilestoneService:
         if retention.status != "HELD":
             raise ValidationError(f"Retention cannot be released from status {retention.status}.")
 
+        if retention.release_due_date > datetime.now(UTC).date():
+            raise ValidationError("Retention is still within its defect liability period.")
+        project = await db.get(Project, retention.contract.project_id, with_for_update=True, populate_existing=True)
+        fund = await self._fund(db, project.fund_id, bank_account_id, retention.retention_amount)
         acc_2040 = (await db.execute(select(Account).where(Account.code == "2040"))).scalar_one()
         acc_1010 = (await db.execute(select(Account).where(Account.code == "1010"))).scalar_one()
 
@@ -411,6 +435,7 @@ class ProjectMilestoneService:
         )
         await ledger_service.post_journal_entry(db, je_in, user_id=approver_id)
 
+        fund.current_balance -= retention.retention_amount
         retention.status = "RELEASED"
         retention.notes = f"{retention.notes or ''} | Released: {notes or 'Defect liability satisfied'}"
         await db.flush()

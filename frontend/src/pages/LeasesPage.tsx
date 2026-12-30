@@ -13,22 +13,22 @@ import {
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
-import {
-  leasesApi,
-  CommercialLease,
-  CreateLeasePayload,
-  SecurityDepositPayload,
-} from '../api/leases';
-import { propertiesApi } from '../api/properties';
-import {
-  KpiCard,
-  DataTable,
-  Column,
-  Badge,
-  Button,
-  Modal,
-  FormField,
-} from '../components/ui';
+import { leasesApi, CommercialLease, CreateLeasePayload, SecurityDepositPayload } from '../api/leases';
+import { apiGet, getErrorMessage } from '../api/client';
+import { bankApi } from '../api/bank';
+import { useAuth } from '../context/AuthContext';
+import type { BankAccountResponse } from '../types';
+import type { RentInvoice } from '../api/leases';
+type Unit = {
+  id: string;
+  unit_number: string;
+  unit_type?: string;
+  property_name: string;
+  is_occupied: boolean;
+  is_active: boolean;
+};
+
+import { KpiCard, DataTable, Column, Badge, Button, Modal, FormField } from '../components/ui';
 import { formatMoney } from '../utils/currency';
 import { formatDualDate } from '../utils/ethiopianDate';
 
@@ -37,7 +37,43 @@ export const LeasesPage: React.FC = () => {
   const { language } = useLanguage();
 
   const [leases, setLeases] = useState<CommercialLease[]>([]);
-  const [units, setUnits] = useState<any[]>([]);
+  const [units, setUnits] = useState<Unit[]>([]);
+  const { user } = useAuth();
+  const write = ['ADMIN', 'OFFICER', 'TREASURER'].includes(user?.role || '');
+  const collect = write || user?.role === 'CASHIER';
+  const [banks, setBanks] = useState<BankAccountResponse[]>([]);
+  const [history, setHistory] = useState<CommercialLease>();
+  const [invoices, setInvoices] = useState<RentInvoice[]>();
+  const [paying, setPaying] = useState<RentInvoice>();
+  const [failure, setFailure] = useState('');
+  const bankOptions = (
+    <>
+      <option value="">Select receiving account</option>
+      {banks.map((b) => (
+        <option key={b.id} value={b.id}>
+          {b.bank_name} · {b.account_number.slice(-4)}
+        </option>
+      ))}
+    </>
+  );
+  useEffect(() => {
+    if (!history) return;
+    let current = true;
+    setInvoices(undefined);
+    setFailure('');
+    setPaying(undefined);
+    leasesApi
+      .listLeaseInvoices(history.id)
+      .then((data) => {
+        if (current) setInvoices(data);
+      })
+      .catch((e) => {
+        if (current) setFailure(getErrorMessage(e));
+      });
+    return () => {
+      current = false;
+    };
+  }, [history]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'EXPIRED' | 'TERMINATED'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -55,12 +91,12 @@ export const LeasesPage: React.FC = () => {
     tenant_name: '',
     tenant_phone: '',
     tenant_email: '',
-    monthly_rent: '15000.00',
-    deposit_amount: '30000.00',
-    annual_escalation_pct: '5.00',
+    monthly_rent: '',
+    deposit_amount: '',
+    annual_escalation_pct: '0.00',
     lease_start: new Date().toISOString().split('T')[0],
     lease_end: '',
-    terms: 'Commercial shop tenancy with 2-month security deposit in GL 2030 escrow.',
+    terms: '',
   });
 
   const [depositForm, setDepositForm] = useState<SecurityDepositPayload>({
@@ -70,7 +106,7 @@ export const LeasesPage: React.FC = () => {
   });
 
   const [invoiceForm, setInvoiceForm] = useState({
-    period_label: '2024-11 (Hidar 2017 E.C.)',
+    period_label: new Date().toISOString().slice(0, 7),
     due_date: new Date().toISOString().split('T')[0],
   });
 
@@ -78,30 +114,27 @@ export const LeasesPage: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [leasesData, propsRes] = await Promise.all([
-        leasesApi.getLeases().catch(() => []),
-        propertiesApi.listProperties().catch(() => ({ items: [] })),
+      const [leasesData, allUnits, accounts] = await Promise.all([
+        leasesApi.getLeases(),
+        apiGet<Unit[]>('/properties/unit-directory'),
+        collect ? bankApi.listBankAccounts() : [],
       ]);
-      setLeases(leasesData);
-      const propsList = Array.isArray(propsRes) ? propsRes : (propsRes?.items || []);
-
-      // Extract units
-      const allUnits: any[] = [];
-      for (const p of propsList) {
-        if (p.units && Array.isArray(p.units)) {
-          allUnits.push(...p.units.map((u: any) => ({ ...u, property_name: p.name })));
-        }
-      }
-      setUnits(allUnits);
-      if (allUnits.length > 0 && !createForm.rental_unit_id) {
-        setCreateForm((prev) => ({ ...prev, rental_unit_id: allUnits[0].id }));
-      }
+      const index = new Map(allUnits.map((u) => [u.id, u]));
+      setLeases(
+        leasesData.map((l) => ({
+          ...l,
+          property_name: index.get(l.rental_unit_id)?.property_name,
+          unit_number: index.get(l.rental_unit_id)?.unit_number,
+        })),
+      );
+      setUnits(allUnits.filter((u) => u.is_active));
+      setBanks(accounts.filter((b) => b.is_active));
     } catch {
       toast.error(language === 'am' ? 'የኪራይ መረጃን ማምጣት አልተቻለም' : 'Failed to fetch lease records.');
     } finally {
       setLoading(false);
     }
-  }, [createForm.rental_unit_id, toast, language]);
+  }, [collect, toast, language]);
 
   useEffect(() => {
     loadData();
@@ -118,12 +151,14 @@ export const LeasesPage: React.FC = () => {
       return acc;
     }, 0);
 
-    const totalUnitsCount = units.length || Math.max(leases.length, 1);
-    const occupancyRate = ((activeLeases.length / totalUnitsCount) * 100).toFixed(1);
+    const totalUnitsCount = units.length;
+    const occupancyRate = totalUnitsCount
+      ? ((units.filter((u) => u.is_occupied).length / totalUnitsCount) * 100).toFixed(1) + '%'
+      : '—';
 
     return {
       activeCount: activeLeases.length,
-      occupancyRate: `${occupancyRate}%`,
+      occupancyRate,
       monthlyInflow: totalRent.toFixed(2),
       escrowDeposits: totalDeposits.toFixed(2),
     };
@@ -142,7 +177,7 @@ export const LeasesPage: React.FC = () => {
           l.tenant_name.toLowerCase().includes(q) ||
           l.lease_number.toLowerCase().includes(q) ||
           l.tenant_phone.includes(q) ||
-          (l.property_name && l.property_name.toLowerCase().includes(q))
+          (l.property_name && l.property_name.toLowerCase().includes(q)),
       );
     }
     return list;
@@ -151,15 +186,40 @@ export const LeasesPage: React.FC = () => {
   // Handlers
   const handleCreateLease = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!createForm.rental_unit_id || !createForm.tenant_name.trim() || !createForm.tenant_phone.trim()) {
-      toast.warning(language === 'am' ? 'እባክዎ አስፈላጊ የሆኑትን ክፍሎች ይሙሉ' : 'Please fill all required lease fields.');
+    if (
+      !createForm.rental_unit_id ||
+      !createForm.tenant_name.trim() ||
+      !createForm.tenant_phone.trim()
+    ) {
+      toast.warning(
+        language === 'am' ? 'እባክዎ አስፈላጊ የሆኑትን ክፍሎች ይሙሉ' : 'Please fill all required lease fields.',
+      );
       return;
     }
 
     setActionInProgress(true);
     try {
-      await leasesApi.createLease(createForm);
-      toast.success(language === 'am' ? 'የኪራይ ውል በተሳካ ሁኔታ ተመዝግቧል' : 'Commercial lease created successfully.');
+      await leasesApi.createLease({
+        ...createForm,
+        lease_end: createForm.lease_end || null,
+        deposit_amount: createForm.deposit_amount || '0.00',
+        annual_escalation_pct: createForm.annual_escalation_pct || '0.00',
+      });
+      setCreateForm({
+        ...createForm,
+        rental_unit_id: '',
+        tenant_name: '',
+        tenant_phone: '',
+        tenant_email: '',
+        monthly_rent: '',
+        deposit_amount: '',
+        terms: '',
+        lease_end: '',
+        annual_escalation_pct: '0.00',
+      });
+      toast.success(
+        language === 'am' ? 'የኪራይ ውል በተሳካ ሁኔታ ተመዝግቧል' : 'Commercial lease created successfully.',
+      );
       setIsCreateModalOpen(false);
       await loadData();
     } catch {
@@ -183,7 +243,7 @@ export const LeasesPage: React.FC = () => {
       toast.success(
         language === 'am'
           ? 'የዋስትና ገንዘብ በGL 2030 እዳ ተመዝግቧል'
-          : 'Security deposit recorded to GL 2030 escrow liability.'
+          : 'Security deposit recorded to GL 2030 escrow liability.',
       );
       setIsDepositModalOpen(false);
       setSelectedLease(null);
@@ -203,9 +263,7 @@ export const LeasesPage: React.FC = () => {
     try {
       await leasesApi.generateInvoice(selectedLease.id, invoiceForm.period_label, invoiceForm.due_date);
       toast.success(
-        language === 'am'
-          ? 'ወርሃዊ የኪራይ ደረሰኝ ተዘጋጅቷል'
-          : 'Monthly rent invoice issued successfully.'
+        language === 'am' ? 'ወርሃዊ የኪራይ ደረሰኝ ተዘጋጅቷል' : 'Monthly rent invoice issued successfully.',
       );
       setIsInvoiceModalOpen(false);
       setSelectedLease(null);
@@ -219,7 +277,11 @@ export const LeasesPage: React.FC = () => {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'ACTIVE':
-        return <Badge variant="success" dot>{language === 'am' ? 'ውል ላይ ያለ' : 'Active Tenancy'}</Badge>;
+        return (
+          <Badge variant="success" dot>
+            {language === 'am' ? 'ውል ላይ ያለ' : 'Active Tenancy'}
+          </Badge>
+        );
       case 'EXPIRED':
         return <Badge variant="warning">{language === 'am' ? 'ጊዜው ያለፈበት' : 'Expired'}</Badge>;
       case 'TERMINATED':
@@ -232,7 +294,11 @@ export const LeasesPage: React.FC = () => {
   const getDepositBadge = (status: string) => {
     switch (status) {
       case 'HELD':
-        return <Badge variant="success">{language === 'am' ? 'በእስክሮው ተይዟል (GL 2030)' : 'Held in Escrow'}</Badge>;
+        return (
+          <Badge variant="success">
+            {language === 'am' ? 'በእስክሮው ተይዟል (GL 2030)' : 'Held in Escrow'}
+          </Badge>
+        );
       case 'NOT_PAID':
         return <Badge variant="danger">{language === 'am' ? 'ያልተከፈለ' : 'Deposit Unpaid'}</Badge>;
       case 'REFUNDED':
@@ -251,7 +317,7 @@ export const LeasesPage: React.FC = () => {
             {l.lease_number}
           </span>
           <p className="text-[11px] text-slate-500">
-            {l.property_name || 'Commercial Plaza'} - {l.unit_number || 'Unit'}
+            {l.property_name || '—'} - {l.unit_number || 'Unit'}
           </p>
         </div>
       ),
@@ -310,32 +376,41 @@ export const LeasesPage: React.FC = () => {
       header: language === 'am' ? 'እርምጃዎች' : 'Actions',
       accessor: (l: CommercialLease) => (
         <div className="flex items-center space-x-2">
-          {l.security_deposit_status !== 'HELD' && (
+          <Button size="sm" variant="outline" onClick={() => setHistory(l)}>
+            Invoices
+          </Button>
+          {collect &&
+            l.status === 'ACTIVE' &&
+            Number(l.deposit_amount) > 0 &&
+            l.security_deposit_status === 'NOT_PAID' && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-xs text-amber-700 border-amber-300 hover:bg-amber-50 dark:text-amber-400 dark:border-amber-800"
+                onClick={() => {
+                  setSelectedLease(l);
+                  setDepositForm({ ...depositForm, bank_reference: '', bank_account_id: '' });
+                  setIsDepositModalOpen(true);
+                }}
+              >
+                <CreditCard className="w-3.5 h-3.5 mr-1" />
+                {language === 'am' ? 'ዋስትና መዝግብ' : 'Deposit'}
+              </Button>
+            )}
+          {write && l.status === 'ACTIVE' && (
             <Button
               size="sm"
               variant="outline"
-              className="text-xs text-amber-700 border-amber-300 hover:bg-amber-50 dark:text-amber-400 dark:border-amber-800"
+              className="text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800"
               onClick={() => {
                 setSelectedLease(l);
-                setIsDepositModalOpen(true);
+                setIsInvoiceModalOpen(true);
               }}
             >
-              <CreditCard className="w-3.5 h-3.5 mr-1" />
-              {language === 'am' ? 'ዋስትና መዝግብ' : 'Deposit'}
+              <Receipt className="w-3.5 h-3.5 mr-1" />
+              {language === 'am' ? 'ደረሰኝ አውጣ' : 'Invoice'}
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            className="text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800"
-            onClick={() => {
-              setSelectedLease(l);
-              setIsInvoiceModalOpen(true);
-            }}
-          >
-            <Receipt className="w-3.5 h-3.5 mr-1" />
-            {language === 'am' ? 'ደረሰኝ አውጣ' : 'Invoice'}
-          </Button>
         </div>
       ),
     },
@@ -348,12 +423,12 @@ export const LeasesPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-serif font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
             <Building2 className="w-7 h-7 text-emerald-700 dark:text-emerald-500" />
-            {language === 'am' ? 'የንግድ ቤቶች ኪራይ አስተዳደር' : 'Commercial Lease Administration'}
+            {language === 'am' ? 'የንግድ ቤቶች ኪራይ አስተዳደር' : 'Leases'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {language === 'am'
               ? 'የሱቆች ኪራይ ውል፣ የተከራዮች ዋስትና ሂሳብ (GL 2030) እና የህብረት ሥራ ማህበር የኪራይ ገቢ (GL 4020, UBR-3)'
-              : 'Commercial property tenancies, tenant security deposits in escrow (GL 2030), and union rental revenue (Account 4020, UBR-3).'}
+              : 'Review tenant agreements, security deposits and rental income.'}
           </p>
         </div>
 
@@ -362,15 +437,17 @@ export const LeasesPage: React.FC = () => {
             <RotateCcw className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             {language === 'am' ? 'አድስ' : 'Refresh'}
           </Button>
-          <Button variant="primary" size="sm" onClick={() => setIsCreateModalOpen(true)}>
-            <Plus className="w-4 h-4 mr-1.5" />
-            {language === 'am' ? 'አዲስ የኪራይ ውል' : 'New Lease Agreement'}
-          </Button>
+          {write && (
+            <Button variant="primary" size="sm" onClick={() => setIsCreateModalOpen(true)}>
+              <Plus className="w-4 h-4 mr-1.5" />
+              {language === 'am' ? 'አዲስ የኪራይ ውል' : 'New Lease Agreement'}
+            </Button>
+          )}
         </div>
       </div>
 
       {/* KPI Overview Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title={language === 'am' ? 'ንቁ የኪራይ ውሎች' : 'Active Tenancies'}
           value={kpis.activeCount}
@@ -393,7 +470,9 @@ export const LeasesPage: React.FC = () => {
           icon={Coins}
           isLoading={loading}
           variant="default"
-          subtitle={language === 'am' ? 'ወደ ህብረት ሥራ ማህበሩ ገቢ (GL 4020)' : 'Credited to Union Fund (UBR-3)'}
+          subtitle={
+            language === 'am' ? 'ወደ ህብረት ሥራ ማህበሩ ገቢ (GL 4020)' : 'Credited to Union Fund (UBR-3)'
+          }
         />
         <KpiCard
           title={language === 'am' ? 'የተያዘ የዋስትና ገንዘብ' : 'Escrow Deposits Held'}
@@ -405,13 +484,14 @@ export const LeasesPage: React.FC = () => {
         />
       </div>
 
-
       {/* Statutory Protection Banner (UBR-3) */}
       <div className="p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-xs flex items-center gap-3">
         <ShieldCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
         <p className="text-slate-700 dark:text-slate-300">
           <strong className="text-slate-900 dark:text-white font-semibold">
-            {language === 'am' ? 'የህብረት ሥራ መተዳደሪያ ደንብ UBR-3 ጥበቃ፦' : 'Statutory Bylaw UBR-3 Property Revenue Safeguard:'}
+            {language === 'am'
+              ? 'የህብረት ሥራ መተዳደሪያ ደንብ UBR-3 ጥበቃ፦'
+              : 'Statutory Bylaw UBR-3 Property Revenue Safeguard:'}
           </strong>{' '}
           {language === 'am'
             ? 'ከንግድ ህንፃዎች የሚገኝ ማንኛውም የኪራይ ገቢ በቀጥታ ወደ ማህበሩ የልማት ፈንድ (GL 4020) ገቢ የሚደረግ ሲሆን፣ ለአባላት ክፍፍል አይውልም።'
@@ -433,12 +513,20 @@ export const LeasesPage: React.FC = () => {
               }`}
             >
               {status === 'ALL'
-                ? language === 'am' ? 'ሁሉም ውሎች' : 'All Leases'
+                ? language === 'am'
+                  ? 'ሁሉም ውሎች'
+                  : 'All Leases'
                 : status === 'ACTIVE'
-                ? language === 'am' ? 'ውል ላይ ያሉ' : 'Active'
-                : status === 'EXPIRED'
-                ? language === 'am' ? 'ጊዜያቸው ያለፈባቸው' : 'Expired'
-                : language === 'am' ? 'የተቋረጡ' : 'Terminated'}
+                  ? language === 'am'
+                    ? 'ውል ላይ ያሉ'
+                    : 'Active'
+                  : status === 'EXPIRED'
+                    ? language === 'am'
+                      ? 'ጊዜያቸው ያለፈባቸው'
+                      : 'Expired'
+                    : language === 'am'
+                      ? 'የተቋረጡ'
+                      : 'Terminated'}
             </button>
           ))}
         </div>
@@ -462,7 +550,6 @@ export const LeasesPage: React.FC = () => {
           keyExtractor={(item) => item.id}
           isLoading={loading}
         />
-
       </div>
 
       {/* New Lease Modal */}
@@ -479,11 +566,14 @@ export const LeasesPage: React.FC = () => {
               onChange={(e) => setCreateForm({ ...createForm, rental_unit_id: e.target.value })}
               className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
             >
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.property_name} - {u.unit_number} ({u.unit_type || 'Shop'})
-                </option>
-              ))}
+              <option value="">Select a vacant unit</option>
+              {units
+                .filter((u) => !u.is_occupied)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.property_name} - {u.unit_number} ({u.unit_type || 'Unit'})
+                  </option>
+                ))}
             </select>
           </FormField>
 
@@ -577,8 +667,12 @@ export const LeasesPage: React.FC = () => {
             </Button>
             <Button type="submit" variant="primary" disabled={actionInProgress}>
               {actionInProgress
-                ? language === 'am' ? 'በመመዝገብ ላይ...' : 'Recording...'
-                : language === 'am' ? 'ውሉን መዝግብ' : 'Create Lease'}
+                ? language === 'am'
+                  ? 'በመመዝገብ ላይ...'
+                  : 'Recording...'
+                : language === 'am'
+                  ? 'ውሉን መዝግብ'
+                  : 'Create Lease'}
             </Button>
           </div>
         </form>
@@ -592,6 +686,18 @@ export const LeasesPage: React.FC = () => {
       >
         {selectedLease && (
           <form onSubmit={handleRecordDeposit} className="space-y-4">
+            <div className="work-form">
+              <label>
+                Receiving bank
+                <select
+                  required
+                  value={depositForm.bank_account_id}
+                  onChange={(e) => setDepositForm({ ...depositForm, bank_account_id: e.target.value })}
+                >
+                  {bankOptions}
+                </select>
+              </label>
+            </div>
             <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-lg text-xs space-y-1">
               <div className="flex justify-between">
                 <span className="text-slate-500">{language === 'am' ? 'ተከራይ' : 'Tenant'}:</span>
@@ -600,7 +706,9 @@ export const LeasesPage: React.FC = () => {
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">{language === 'am' ? 'የዋስትና መጠን' : 'Deposit Amount'}:</span>
+                <span className="text-slate-500">
+                  {language === 'am' ? 'የዋስትና መጠን' : 'Deposit Amount'}:
+                </span>
                 <span className="font-bold text-amber-800 dark:text-amber-400 font-tabular">
                   {formatMoney(selectedLease.deposit_amount)}
                 </span>
@@ -642,8 +750,12 @@ export const LeasesPage: React.FC = () => {
               </Button>
               <Button type="submit" variant="primary" disabled={actionInProgress}>
                 {actionInProgress
-                  ? language === 'am' ? 'በመመዝገብ ላይ...' : 'Recording...'
-                  : language === 'am' ? 'ዋስትናውን መዝግብ' : 'Confirm Escrow Deposit'}
+                  ? language === 'am'
+                    ? 'በመመዝገብ ላይ...'
+                    : 'Recording...'
+                  : language === 'am'
+                    ? 'ዋስትናውን መዝግብ'
+                    : 'Confirm Escrow Deposit'}
               </Button>
             </div>
           </form>
@@ -705,12 +817,124 @@ export const LeasesPage: React.FC = () => {
               </Button>
               <Button type="submit" variant="primary" disabled={actionInProgress}>
                 {actionInProgress
-                  ? language === 'am' ? 'በማመንጨት ላይ...' : 'Generating...'
-                  : language === 'am' ? 'ደረሰኝ አውጣ' : 'Issue Invoice'}
+                  ? language === 'am'
+                    ? 'በማመንጨት ላይ...'
+                    : 'Generating...'
+                  : language === 'am'
+                    ? 'ደረሰኝ አውጣ'
+                    : 'Issue Invoice'}
               </Button>
             </div>
           </form>
         )}
+      </Modal>
+      <Modal
+        title={history?.tenant_name + ' · Rent invoices'}
+        isOpen={!!history}
+        onClose={() => {
+          if (!actionInProgress) setHistory(undefined);
+        }}
+      >
+        <div className="work-form">
+          {failure && (
+            <p role="alert" className="text-rose-700 dark:text-rose-300">
+              {failure}
+            </p>
+          )}
+          {!failure && !invoices && <p role="status">Loading invoices…</p>}
+          {invoices?.length === 0 && <p>No invoices issued for this lease.</p>}
+          {paying ? (
+            <form
+              className="work-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                setActionInProgress(true);
+                setFailure('');
+                try {
+                  const saved = await leasesApi.payInvoice(paying.id, {
+                    amount: String(f.get('amount')),
+                    payment_date: String(f.get('date')),
+                    bank_reference: String(f.get('reference')).trim(),
+                    bank_account_id: String(f.get('bank')),
+                  });
+                  setInvoices((current) => current?.map((row) => (row.id === saved.id ? saved : row)));
+                  setPaying(undefined);
+                  toast.success('Payment recorded.');
+                } catch (e) {
+                  setFailure(getErrorMessage(e));
+                } finally {
+                  setActionInProgress(false);
+                }
+              }}
+            >
+              <strong>
+                {paying.invoice_number} · {paying.period_label}
+              </strong>
+              <label>
+                Receiving bank
+                <select required name="bank">
+                  {bankOptions}
+                </select>
+              </label>
+              <label>
+                Bank reference
+                <input required name="reference" maxLength={100} />
+              </label>
+              <label>
+                Payment date
+                <input type="date" required name="date" />
+              </label>
+              <label>
+                Amount (ETB)
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  name="amount"
+                  max={(Number(paying.rent_amount) - Number(paying.paid_amount)).toFixed(2)}
+                />
+              </label>
+              <div className="toolbar">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={actionInProgress}
+                  onClick={() => {
+                    setPaying(undefined);
+                    setFailure('');
+                  }}
+                >
+                  Back
+                </Button>
+                <Button type="submit" isLoading={actionInProgress}>
+                  Record payment
+                </Button>
+              </div>
+            </form>
+          ) : (
+            invoices?.map((row) => (
+              <div key={row.id} className="border-b pb-4">
+                <div className="toolbar">
+                  <strong>
+                    {row.invoice_number} · {row.period_label}
+                  </strong>
+                  <span>{row.status.replace(/_/g, ' ')}</span>
+                </div>
+                <p className="my-2">
+                  Due {row.due_date} · {formatMoney(row.paid_amount)} paid of{' '}
+                  {formatMoney(row.rent_amount)}
+                </p>
+                {collect && ['ISSUED', 'PARTIALLY_PAID'].includes(row.status) && (
+                  <Button size="sm" onClick={() => setPaying(row)}>
+                    Add payment
+                  </Button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
       </Modal>
     </div>
   );

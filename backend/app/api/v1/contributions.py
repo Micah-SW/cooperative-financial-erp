@@ -2,6 +2,8 @@ import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import func, select
+from app.models.contribution import Contribution
 
 from app.core.dependencies import get_current_user, get_db, require_role
 from app.core.enums import ContributionStatus, UserRole
@@ -16,6 +18,20 @@ from app.schemas.contribution import (
 from app.services.contribution_service import contribution_service
 
 router = APIRouter()
+
+
+@router.get("/summary")
+async def summary(db: AsyncSession = Depends(get_db)):
+    """Verified lifetime deposits and current queue, independent of list paging."""
+    verified = Contribution.status == "VERIFIED"
+    values = (await db.execute(select(
+        func.sum(Contribution.total_amount).filter(verified),
+        func.sum(Contribution.member_amount).filter(verified),
+        func.sum(Contribution.operating_amount).filter(verified),
+        func.count().filter(Contribution.status == "RECORDED"),
+    ))).one()
+    return {"totalInflow": f"{values[0] or 0:.2f}", "savingsPool": f"{values[1] or 0:.2f}",
+            "operatingDues": f"{values[2] or 0:.2f}", "pendingCount": values[3]}
 
 
 @router.get("", response_model=PaginatedResult[ContributionResponse])

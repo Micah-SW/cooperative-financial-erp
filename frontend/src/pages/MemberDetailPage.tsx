@@ -2,13 +2,12 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { membersApi, settlementsApi, reportsApi, contributionsApi } from '../api';
+import { membersApi, settlementsApi, reportsApi } from '../api';
 import {
   MemberDetail,
   MemberStatementResponse,
   SettlementResponse,
   MemberComplianceItem,
-  ContributionResponse,
 } from '../types';
 import {
   Button,
@@ -56,7 +55,6 @@ export const MemberDetailPage: React.FC = () => {
   const [statement, setStatement] = useState<MemberStatementResponse | null>(null);
   const [settlements, setSettlements] = useState<SettlementResponse[]>([]);
   const [complianceItem, setComplianceItem] = useState<MemberComplianceItem | null>(null);
-  const [contributionsList, setContributionsList] = useState<ContributionResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,9 +66,10 @@ export const MemberDetailPage: React.FC = () => {
   const [isExitModalOpen, setIsExitModalOpen] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [exitDate, setExitDate] = useState(new Date().toISOString().split('T')[0]);
-  const [exitReason, setExitReason] = useState('Voluntary resignation requested in writing');
+  const [exitReason, setExitReason] = useState('');
   const [exitNotes, setExitNotes] = useState('');
-  const [createSettlement, setCreateSettlement] = useState(true);
+  const [createSettlement, setCreateSettlement] = useState(false);
+  const [approvedAmount, setApprovedAmount] = useState('');
   const [isSubmittingExit, setIsSubmittingExit] = useState(false);
   const [exitError, setExitError] = useState<string | null>(null);
 
@@ -79,30 +78,23 @@ export const MemberDetailPage: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [m, s, settRes, compReport, contribRes] = await Promise.all([
+      const [m, s, settRes, compReport] = await Promise.all([
         membersApi.getMember(id),
         membersApi.getMemberStatement(id),
-        settlementsApi.listSettlements({ member_id: id }).catch(() => []),
-        reportsApi.getMemberComplianceReport().catch(() => null),
-        contributionsApi.listContributions({ member_id: id, per_page: 50 }).catch(() => null),
+        user?.role === 'VIEWER' ? [] : settlementsApi.listSettlements({ member_id: id }),
+        user?.role === 'VIEWER' ? null : reportsApi.getMemberComplianceReport().catch(() => null),
       ]);
 
       setMember(m);
       setStatement(s);
       setSettlements(settRes || []);
-      if (compReport && compReport.items) {
-        const found = compReport.items.find((item) => item.member_id === id);
-        setComplianceItem(found || null);
-      }
-      if (contribRes && contribRes.items) {
-        setContributionsList(contribRes.items);
-      }
+      setComplianceItem(compReport?.items?.find(item=>item.member_id===id) || null);
     } catch (err: unknown) {
       setError(getErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
-  }, [id]);
+  }, [id, user?.role]);
 
   useEffect(() => {
     loadMemberData();
@@ -113,35 +105,17 @@ export const MemberDetailPage: React.FC = () => {
     if (!statement || !statement.contributions) {
       return { totalInflows: '0.00', totalSavingsSplit: '0.00', totalOperatingSplit: '0.00' };
     }
-    let total = 0;
-    let sav = 0;
-    let op = 0;
-    statement.contributions.forEach((c) => {
-      total += parseFloat(c.total_amount) || 0;
-      sav += parseFloat(c.member_amount) || 0;
-      op += parseFloat(c.operating_amount) || 0;
-    });
+    function total(field: 'total_amount' | 'member_amount' | 'operating_amount') {
+      const cents = statement!.contributions.reduce((sum, line) =>
+        line.status === 'VERIFIED' ? sum + BigInt(line[field].replace('.', '')) : sum, 0n);
+      return String(cents / 100n) + '.' + String(cents % 100n).padStart(2, '0');
+    }
     return {
-      totalInflows: total.toFixed(2),
-      totalSavingsSplit: sav.toFixed(2),
-      totalOperatingSplit: op.toFixed(2),
+      totalInflows: total('total_amount'),
+      totalSavingsSplit: total('member_amount'),
+      totalOperatingSplit: total('operating_amount'),
     };
   }, [statement]);
-
-  // Settlement Aggregate Calculation
-  const settlementCalculation = useMemo(() => {
-    const shareCapital = parseFloat(member?.current_share_value || '60000.00') || 60000;
-    const savingsBalance = parseFloat(statement?.net_balance || '0.00') || 0;
-    const arrearsAmount = parseFloat(complianceItem?.total_arrears || '0.00') || 0;
-    const netRefundable = Math.max(0, savingsBalance - arrearsAmount);
-
-    return {
-      shareCapital: shareCapital.toFixed(2),
-      savingsBalance: savingsBalance.toFixed(2),
-      arrearsAmount: arrearsAmount.toFixed(2),
-      netRefundable: netRefundable.toFixed(2),
-    };
-  }, [member, statement, complianceItem]);
 
   // Open confirmation modal before executing exit
   const handleOpenConfirm = (e: React.FormEvent) => {
@@ -158,29 +132,18 @@ export const MemberDetailPage: React.FC = () => {
   // Execute member exit
   const handleConfirmExit = async () => {
     if (!id || !member) return;
+
     setIsSubmittingExit(true);
     setExitError(null);
 
     try {
-      // Step 1: Execute member exit transition
+
       await membersApi.exitMember(id, {
         exit_date: exitDate,
+        settlement_amount: createSettlement ? approvedAmount : undefined,
         exit_reason: exitReason.trim(),
         notes: exitNotes.trim() || undefined,
       });
-
-      // Step 2: Create decoupled settlement request if requested
-      if (createSettlement && statement) {
-        const netSavings = parseFloat(settlementCalculation.netRefundable) || 0;
-        if (netSavings > 0) {
-          await settlementsApi.createSettlement({
-            member_id: id,
-            settlement_type: 'EXIT_SETTLEMENT',
-            total_approved_amount: netSavings,
-            notes: `Decoupled exit settlement for ${member.full_name} (${member.member_number}). Net refundable savings under policy quarantine.`,
-          });
-        }
-      }
 
       toast.success(
         `Member ${member.full_name} (${member.member_number}) has been transitioned to EXITED. Share capital extinguished to 0 in Account 3010.`,
@@ -191,6 +154,12 @@ export const MemberDetailPage: React.FC = () => {
       loadMemberData();
     } catch (err: unknown) {
       const msg = getErrorMessage(err);
+      if (!(err as {response?: unknown}).response) {
+        setIsConfirmModalOpen(false);
+        toast.warning('Exit status unknown. Check the member record before submitting again.');
+        await loadMemberData();
+        return;
+      }
       setExitError(msg);
       toast.error(`Member exit failed: ${msg}`, 'Exit Error');
       setIsConfirmModalOpen(false);
@@ -351,7 +320,7 @@ export const MemberDetailPage: React.FC = () => {
       </div>
 
       {/* Financial Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="metrics grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title="Share Capital Equity (GL 3010)"
           value={formatMoney(member.current_share_value)}
@@ -378,7 +347,7 @@ export const MemberDetailPage: React.FC = () => {
           subtitle="Combined Share Equity + Savings Pool"
           icon={Layers}
           variant="accent"
-          badgeText="GL Reconciled"
+          badgeText="Current holdings"
           badgeVariant="primary"
         />
 
@@ -387,19 +356,19 @@ export const MemberDetailPage: React.FC = () => {
           value={
             complianceItem && complianceItem.arrears_count > 0
               ? `${complianceItem.arrears_count} Cycles Arrears`
-              : 'Prompt Payer'
+              : complianceItem?.cycles_due ? 'Dues covered' : complianceItem ? 'No schedule due' : 'Unavailable'
           }
           subtitle={
             complianceItem?.total_arrears
               ? `Total Arrears: ${formatMoney(complianceItem.total_arrears)}`
-              : 'Zero overdue contributions'
+              : 'Check the contribution schedule'
           }
           icon={complianceItem && complianceItem.arrears_count > 0 ? AlertTriangle : ShieldCheck}
           variant={complianceItem && complianceItem.arrears_count > 0 ? 'warning' : 'default'}
           badgeText={
-            complianceItem && complianceItem.arrears_count > 0 ? 'Overdue Alert' : 'Good Standing'
+            complianceItem && complianceItem.arrears_count > 0 ? 'Overdue Alert' : 'Review'
           }
-          badgeVariant={complianceItem && complianceItem.arrears_count > 0 ? 'warning' : 'success'}
+          badgeVariant={complianceItem && complianceItem.arrears_count > 0 ? 'warning' : 'neutral'}
         />
       </div>
 
@@ -416,7 +385,7 @@ export const MemberDetailPage: React.FC = () => {
               {
                 id: 'contributions',
                 label: 'Contribution History',
-                count: statement?.contributions?.length ?? contributionsList.length,
+                count: statement?.contributions?.length,
               },
               { id: 'passbook', label: 'Passbook & Statement', count: undefined },
               {
@@ -472,7 +441,7 @@ export const MemberDetailPage: React.FC = () => {
               </div>
               <Badge variant="primary" className="text-xs self-start sm:self-auto">
                 <CheckCircle2 className="h-3 w-3 mr-1" />
-                GL 3010 Reconciled
+                Share register
               </Badge>
             </CardHeader>
             <CardContent className="p-0">
@@ -634,7 +603,7 @@ export const MemberDetailPage: React.FC = () => {
                           {formatMoney(totalInflows)}
                         </td>
                         <td className="px-5 py-3 text-center font-sans text-[11px] text-emerald-700 dark:text-emerald-400">
-                          100% Balanced
+                          Verified only
                         </td>
                       </tr>
                     </tfoot>
@@ -718,8 +687,7 @@ export const MemberDetailPage: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-300 shrink-0" />
                   <span>
-                    <strong>General Ledger Audit Attestation:</strong> Reconciles 100% to double-entry
-                    GL Accounts 2010 and 3010. Meets official cooperative oversight standard.
+                    Savings reflect ledger postings. Share capital comes from the share register.
                   </span>
                 </div>
                 <Button
@@ -758,7 +726,7 @@ export const MemberDetailPage: React.FC = () => {
                     1. Share Capital Equity (GL 3010)
                   </span>
                   <div className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tnum font-tabular">
-                    {formatMoney(settlementCalculation.shareCapital)}
+                    {formatMoney(member.current_share_value)}
                   </div>
                   <span className="text-[10px] text-rose-600 dark:text-rose-400 block mt-0.5 font-medium">
                     * Extinguished to 0 upon exit
@@ -770,7 +738,7 @@ export const MemberDetailPage: React.FC = () => {
                     2. Refundable Savings (GL 2010)
                   </span>
                   <div className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-400 mt-1 tnum font-tabular">
-                    {formatMoney(settlementCalculation.savingsBalance)}
+                    {formatMoney(statement?.net_balance)}
                   </div>
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block mt-0.5 font-medium">
                     Subject to exit payout
@@ -782,22 +750,22 @@ export const MemberDetailPage: React.FC = () => {
                     3. Outstanding Arrears / Dues
                   </span>
                   <div className="text-lg font-bold font-mono text-amber-700 dark:text-amber-400 mt-1 tnum font-tabular">
-                    {formatMoney(settlementCalculation.arrearsAmount)}
+                    {complianceItem?.total_arrears ? formatMoney(complianceItem.total_arrears) : 'Review required'}
                   </div>
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
-                    Deducted from settlement
+                    Confirm before settlement
                   </span>
                 </div>
 
                 <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-300 dark:border-emerald-700">
                   <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 block uppercase">
-                    4. Net Estimated Settlement Payout
+                    4. Settlement amount
                   </span>
                   <div className="text-lg font-bold font-mono text-emerald-800 dark:text-emerald-200 mt-1 tnum font-tabular">
-                    {formatMoney(settlementCalculation.netRefundable)}
+                    {createSettlement && approvedAmount ? formatMoney(approvedAmount) : 'Not requested'}
                   </div>
                   <span className="text-[10px] text-emerald-700 dark:text-emerald-300 block mt-0.5 font-medium">
-                    Refundable to exiting member
+                    Requires documented approval
                   </span>
                 </div>
               </div>
@@ -892,7 +860,7 @@ export const MemberDetailPage: React.FC = () => {
                     ) : (
                       <tr>
                         <td colSpan={7} className="px-5 py-8 text-center text-slate-400 font-sans">
-                          No settlement records on file for this member.
+                          {user?.role === 'VIEWER' ? 'Settlement records require additional permissions.' : 'No settlement records on file for this member.'}
                         </td>
                       </tr>
                     )}
@@ -964,11 +932,13 @@ export const MemberDetailPage: React.FC = () => {
                 onChange={(e) => setCreateSettlement(e.target.checked)}
                 className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 h-4 w-4"
               />
-              <span>
-                Create Decoupled Exit Settlement Request for Refundable Savings (Account 2010:{' '}
-                {formatMoney(settlementCalculation.netRefundable)})
-              </span>
+              <span>Request an exit settlement</span>
             </label>
+            {createSettlement && <label className="block text-sm">Documented approved amount (ETB)
+              <input required type="number" step="0.01" min="0.01" max="9999999999999.99"
+                className="block w-full rounded-lg border p-2" value={approvedAmount}
+                onChange={e=>setApprovedAmount(e.target.value)} />
+            </label>}
             <p className="text-[11px] text-slate-500 dark:text-slate-400 pl-6 leading-relaxed">
               Submits a formal exit settlement voucher into <code>PENDING_APPROVAL</code> subjected
               to policy quarantine and maker-checker audit sign-off.
@@ -1003,7 +973,7 @@ export const MemberDetailPage: React.FC = () => {
                 • Shares Extinguished: <strong>{member.current_share_count} Shares (Account 3010)</strong>
               </div>
               <div>
-                • Estimated Refundable Savings: <strong>{formatMoney(settlementCalculation.netRefundable)}</strong>
+                • Settlement request: <strong>{createSettlement && approvedAmount ? formatMoney(approvedAmount) : 'Not requested'}</strong>
               </div>
               <div>
                 • Effective Exit Date: <strong>{formatDualDate(exitDate)}</strong>

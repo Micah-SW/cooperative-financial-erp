@@ -5,6 +5,7 @@ All models MUST be imported here so Alembic can discover them for migrations.
 """
 
 from app.models.approval import ApprovalPolicy, ApprovalRequest
+from app.models.review import Review
 from app.models.audit_log import AuditLog
 from app.models.bank_account import BankAccount
 from app.models.bank_statement_batch import BankStatementBatch, BankStatementSplit
@@ -79,6 +80,7 @@ __all__ = [
     "RentInvoice",
     "RentalIncome",
     "RentalUnit",
+    "Review",
     "Share",
     "SystemConfig",
     "Trustee",

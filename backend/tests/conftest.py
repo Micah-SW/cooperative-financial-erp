@@ -22,7 +22,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.engine.url import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 import app.models  # Register foundational models in metadata
 from alembic import command
@@ -369,13 +369,13 @@ async def pg_engine(postgres_available):
 
     engine = create_async_engine(
         PG_TEST_DATABASE_URL,
-        pool_pre_ping=True,
+        poolclass=NullPool,  # test functions run on separate event loops
         echo=False,
     )
 
     alembic_ini_path = Path(__file__).resolve().parent.parent / "alembic.ini"
     alembic_cfg = Config(str(alembic_ini_path))
-    alembic_cfg.set_main_option("sqlalchemy.url", PG_TEST_DATABASE_URL)
+    alembic_cfg.set_main_option("sqlalchemy.url", PG_TEST_DATABASE_URL.replace("%", "%%"))
 
     await asyncio.to_thread(command.upgrade, alembic_cfg, "head")
 

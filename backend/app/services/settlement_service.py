@@ -131,7 +131,7 @@ class SettlementService:
             - Maker-Checker invariant: approved_by != created_by.
             - Independent of Member.status.
         """
-        settlement = await db.get(MemberSettlement, settlement_id)
+        settlement = await db.get(MemberSettlement, settlement_id, with_for_update=True, populate_existing=True)
         if not settlement:
             raise NotFoundError(f"Settlement '{settlement_id}' not found.")
 
@@ -186,7 +186,7 @@ class SettlementService:
             - Status transitions to PARTIALLY_PAID or PAID.
             - Independent of Member.status (does NOT modify member status).
         """
-        settlement = await db.get(MemberSettlement, settlement_id)
+        settlement = await db.get(MemberSettlement, settlement_id, with_for_update=True, populate_existing=True)
         if not settlement:
             raise NotFoundError(f"Settlement '{settlement_id}' not found.")
 

@@ -52,19 +52,6 @@ class PortalService:
             if member:
                 return member
 
-        # Fallback: look up by email
-        if user.email:
-            member_stmt = (
-                select(Member)
-                .options(selectinload(Member.kyc), selectinload(Member.shares))
-                .where(Member.email == user.email)
-            )
-            member = (await db.execute(member_stmt)).scalar_one_or_none()
-            if member:
-                user.member_id = member.id
-                await db.flush()
-                return member
-
         raise NotFoundException("No cooperative member profile linked to this user account.")
 
     async def get_member_profile(

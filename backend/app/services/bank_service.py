@@ -16,6 +16,9 @@ from app.models.bank_account import BankAccount
 from app.models.bank_statement_line import BankStatementLine
 from app.models.contribution import Contribution
 from app.models.member import Member
+from app.models.rental import RentalUnit
+from app.models.fund import Fund
+from app.services.contribution_service import _allocation_funds
 from app.schemas.bank import (
     BankAccountCreate,
     SuspenseDepositCreate,
@@ -152,7 +155,7 @@ class BankReconciliationService:
         user_id: uuid.UUID,
         ip_address: str | None = None,
     ) -> BankStatementLine:
-        stmt = select(BankStatementLine).where(BankStatementLine.id == suspense_id)
+        stmt = select(BankStatementLine).where(BankStatementLine.id == suspense_id).with_for_update()
         suspense = (await db.execute(stmt)).scalar_one_or_none()
         if not suspense:
             raise NotFoundError(f"Suspense record '{suspense_id}' not found.")
@@ -169,37 +172,36 @@ class BankReconciliationService:
             )
         ]
 
+        if data.member_id and (data.unit_id or data.property_id):
+            raise BusinessValidationError("Choose either member contributions or rent.")
+        allocations = {}
         if data.member_id:
             m_stmt = select(Member).where(Member.id == data.member_id)
             member = (await db.execute(m_stmt)).scalar_one_or_none()
             if not member or (member.status != MemberStatus.ACTIVE.value and member.status != MemberStatus.ACTIVE):
                 raise BusinessValidationError("Cannot reconcile to invalid or inactive member.")
 
-            split_member = data.split_member_amount or (suspense.amount - Decimal("50.00"))
-            split_operating = data.split_operating_amount or Decimal("50.00")
+            split_member = data.split_member_amount
+            split_operating = data.split_operating_amount
+            if split_member is None or split_operating is None or min(split_member, split_operating) < 0:
+                raise BusinessValidationError("Enter both non-negative split amounts.")
             if (split_member + split_operating) != suspense.amount:
                 raise BusinessValidationError(
                     f"Split sum ({split_member + split_operating}) != suspense amount ({suspense.amount})"
                 )
 
-            lines.append(
-                JournalLineInput(
-                    account_code="2010",
-                    debit=Decimal("0.00"),
-                    credit=split_member,
-                    member_id=data.member_id,
-                    description="Member refundable equity",
-                )
-            )
-            lines.append(
-                JournalLineInput(
-                    account_code="4010",
-                    debit=Decimal("0.00"),
-                    credit=split_operating,
+            if split_member:
+                lines.append(JournalLineInput(
+                    account_code="2010", debit=Decimal("0.00"), credit=split_member,
+                    member_id=data.member_id, description="Member refundable equity",
+                ))
+            if split_operating:
+                lines.append(JournalLineInput(
+                    account_code="4010", debit=Decimal("0.00"), credit=split_operating,
                     description="Operating contribution",
-                )
-            )
-
+                ))
+            for fund in await _allocation_funds(db):
+                allocations[fund] = split_member if fund.fund_type == "MEMBER_EQUITY" else split_operating
             # Also create corresponding verified Contribution record
             contrib = Contribution(
                 id=uuid.uuid4(),
@@ -219,6 +221,12 @@ class BankReconciliationService:
             db.add(contrib)
 
         elif data.property_id or data.unit_id:
+            unit = await db.get(RentalUnit, data.unit_id) if data.unit_id else None
+            if not unit or (data.property_id and unit.property_id != data.property_id):
+                raise BusinessValidationError("Choose a rental unit belonging to the selected property.")
+            rental = await db.scalar(select(Fund).where(Fund.fund_type == "RENTAL_INCOME", Fund.is_active.is_(True)).with_for_update())
+            if rental:
+                allocations[rental] = suspense.amount
             lines.append(
                 JournalLineInput(
                     account_code="4020",
@@ -228,14 +236,7 @@ class BankReconciliationService:
                 )
             )
         else:
-            lines.append(
-                JournalLineInput(
-                    account_code="4010",
-                    debit=Decimal("0.00"),
-                    credit=suspense.amount,
-                    description="Unidentified revenue resolved to operating fund",
-                )
-            )
+            raise BusinessValidationError("Choose a member or a rental unit before clearing a deposit.")
 
         clearing_payload = JournalEntryCreate(
             entry_date=date.today(),
@@ -250,6 +251,10 @@ class BankReconciliationService:
             db, data=clearing_payload, user_id=user_id, ip_address=ip_address
         )
 
+        for fund, amount in allocations.items():
+            fund.current_balance += amount
+        if data.member_id:
+            contrib.journal_entry_id = clear_entry.id
         suspense.status = "RECONCILED"
         suspense.reconciled_journal_entry_id = clear_entry.id
         suspense.reconciled_to_type = "MEMBER" if data.member_id else "TENANT"

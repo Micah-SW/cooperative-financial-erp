@@ -68,7 +68,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [addToast]);
 
-  const toastMethod: ToastMethod = Object.assign(
+  const toastMethod: ToastMethod = React.useMemo(() => Object.assign(
     (message: string, type: ToastType = 'info', title?: string, duration?: number) => {
       addToast(message, type, title, duration);
     },
@@ -83,7 +83,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addToast(message, 'info', title, duration),
       dismiss: (id: string) => dismissToast(id),
     }
-  );
+  ), [addToast, dismissToast]);
 
   return (
     <ToastContext.Provider value={{ toasts, toast: toastMethod, dismissToast }}>

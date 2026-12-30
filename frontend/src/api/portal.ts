@@ -1,3 +1,4 @@
+import type { MemberStatementResponse } from '../types';
 import { apiClient } from './client';
 
 export interface KYCData {
@@ -76,13 +77,7 @@ export interface DigitalReceipt {
 
 export const portalApi = {
   getProfile: async (): Promise<MemberPortalProfile> => {
-    try {
-      const res = await apiClient.get<MemberPortalProfile>('/portal/me');
-      return res.data;
-    } catch {
-      const fallbackRes = await apiClient.get<MemberPortalProfile>('/portal/profile');
-      return fallbackRes.data;
-    }
+    return (await apiClient.get<MemberPortalProfile>('/portal/me')).data;
   },
 
   submitKYC: async (data: KYCData): Promise<KYCData> => {
@@ -109,8 +104,8 @@ export const portalApi = {
     return res.data;
   },
 
-  getStatement: async (fromDate?: string, toDate?: string): Promise<any> => {
-    const res = await apiClient.get<any>('/portal/statement', {
+  getStatement: async (fromDate?: string, toDate?: string): Promise<MemberStatementResponse> => {
+    const res = await apiClient.get<MemberStatementResponse>('/portal/statement', {
       params: { from_date: fromDate, to_date: toDate },
     });
     return res.data;

@@ -18,7 +18,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import AuditAction
@@ -274,6 +274,11 @@ class AuditService:
         clean_new = sanitize_audit_dict(new_values)
         clean_approval = sanitize_audit_dict(approval_metadata) if approval_metadata else None
 
+        # Acquire before any process-local lock. The database holds this until
+        # commit or rollback, including when a writer emits several events.
+        postgres = db.get_bind().dialect.name == "postgresql"
+        if postgres:
+            await db.execute(text("SELECT pg_advisory_xact_lock(804873015)"))
         async with self._get_lock():
             # Check pending objects in db.new first to correctly chain consecutive uncommitted logs within the same session
             pending = [
@@ -299,7 +304,7 @@ class AuditService:
                 db_seq = last_row[0] if last_row and last_row[0] is not None else 0
                 db_hash = last_row[1] if last_row and last_row[1] is not None else ("0" * 64)
 
-                cached = self._state.get(bind)
+                cached = None if postgres else self._state.get(bind)
                 if cached is not None and cached[0] >= db_seq:
                     next_seq = cached[0] + 1
                     prev_hash = cached[1]

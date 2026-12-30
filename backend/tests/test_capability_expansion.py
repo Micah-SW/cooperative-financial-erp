@@ -480,9 +480,9 @@ async def test_module5_capital_projects_milestones_and_retention(
     )
     db_session.add(project)
 
-    # Fund 10000000-0000-0000-0000-000000000003 (Mall Project Fund)
+    # Project-specific fund
     fund = Fund(
-        id=uuid.UUID("10000000-0000-0000-0000-000000000003"),
+        id=uuid.uuid4(),
         name="Mall Project Fund",
         fund_type="PROJECT",
         description="Ring-fenced mall capital construction fund",
@@ -490,6 +490,7 @@ async def test_module5_capital_projects_milestones_and_retention(
         is_active=True,
     )
     db_session.add(fund)
+    project.fund_id = fund.id
 
     bank_acc = BankAccount(
         id=uuid.uuid4(),
@@ -583,6 +584,14 @@ async def test_module5_capital_projects_milestones_and_retention(
     # Double-entry: Dr 2040 Retention Payable, Cr 1010 Bank
     rel_payload = {"bank_account_id": str(bank_acc.id), "notes": "Defect liability period expired successfully"}
     resp = await client.post(f"/api/v1/projects/retentions/{retentions[0]['id']}/release", json=rel_payload, headers=treasurer_headers)
+    assert resp.status_code == 422
+    assert fund.current_balance == Decimal("1905000.00")
+    from app.models.project import ContractorRetention
+    saved = await db_session.get(ContractorRetention, uuid.UUID(retentions[0]["id"]))
+    saved.release_due_date = date(2025, 1, 1)
+    await db_session.commit()
+    resp = await client.post(f"/api/v1/projects/retentions/{saved.id}/release", json=rel_payload, headers=treasurer_headers)
+    assert fund.current_balance == Decimal("1900000.00")
     assert resp.status_code == 200
     assert resp.json()["status"] == "RELEASED"
 

@@ -62,7 +62,7 @@ export const NotificationBell: React.FC = () => {
 
         // Check for unreconciled suspense deposits
         try {
-          const suspense = await bankApi.listSuspense({ status_filter: 'PARKED' });
+          const suspense = await bankApi.listSuspense({ status_filter: 'SUSPENSE' });
           if (suspense && suspense.length > 0) {
             alerts.push({
               id: 'unreconciled-suspense',

@@ -21,7 +21,7 @@ from jose import JWTError, jwt
 
 from app.config import settings
 from app.core.enums import UserRole
-from app.core.exceptions import AuthenticationError
+from app.core.exceptions import AuthenticationError, BusinessValidationError
 from app.schemas.auth import TokenPayload
 
 
@@ -31,7 +31,9 @@ class PasswordHasher:
     @staticmethod
     def hash_password(password: str) -> str:
         """Hash a plain text password using bcrypt."""
-        pwd_bytes = password.encode("utf-8")[:72]
+        pwd_bytes = password.encode("utf-8")
+        if len(pwd_bytes) > 72:
+            raise BusinessValidationError("Use a password of at most 72 UTF-8 bytes.")
         salt = bcrypt.gensalt()
         return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")
 
@@ -41,7 +43,9 @@ class PasswordHasher:
         if not plain_password or not hashed_password:
             return False
         try:
-            pwd_bytes = plain_password.encode("utf-8")[:72]
+            pwd_bytes = plain_password.encode("utf-8")
+            if len(pwd_bytes) > 72:
+                return False
             hash_bytes = hashed_password.encode("utf-8")
             return bcrypt.checkpw(pwd_bytes, hash_bytes)
         except (ValueError, TypeError):
@@ -64,7 +68,11 @@ class TokenManager:
         else:
             expire = now + timedelta(minutes=settings.JWT_EXPIRATION_MINUTES)
 
-        to_encode.update({"exp": int(expire.timestamp())})
+        to_encode.update({
+            "exp": int(expire.timestamp()),
+            "iat": int(now.timestamp()),
+            "issued_us": int(now.timestamp() * 1_000_000),
+        })
         if "sub" in to_encode and not isinstance(to_encode["sub"], str):
             to_encode["sub"] = str(to_encode["sub"])
 
@@ -89,6 +97,7 @@ class TokenManager:
             role = payload.get("role")
             exp = payload.get("exp")
 
+            issued_us = payload.get("issued_us")
             if not sub or not username or not role or not exp:
                 raise AuthenticationError("Invalid token payload: missing required claims")
 
@@ -102,11 +111,15 @@ class TokenManager:
             except (ValueError, TypeError):
                 raise AuthenticationError("Invalid expiration claim in token")
 
+            if not isinstance(issued_us, int):
+                raise AuthenticationError("Session expired. Sign in again.")
+
             return TokenPayload(
                 sub=str(sub),
                 username=str(username),
                 role=user_role,
                 exp=exp_int,
+                issued_us=issued_us,
             )
         except JWTError as e:
             raise AuthenticationError(f"Could not validate token: {e!s}")
