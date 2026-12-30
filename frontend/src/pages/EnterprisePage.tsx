@@ -8,6 +8,25 @@ import { apiGet, apiPost, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import './executive.css';
 
+type CashReview = {
+  sealed: boolean;
+  status: string;
+  choices: {
+    line: string;
+    journal: string;
+    number: number;
+    description: string;
+  }[];
+  history: {
+    id: string;
+    action: string;
+    line: string;
+    journal: string;
+    reviewer: string;
+    time: string;
+    reason: string;
+  }[];
+};
 type Row = {
   kind: string;
   id: string;
@@ -83,7 +102,10 @@ type Data = {
       reply?: string;
     }[];
   };
-  drawer: Record<string, string>[];
+  drawer: (Record<
+    'id' | 'day' | 'cashier' | 'kind' | 'reference' | 'amount' | 'expected' | 'variance',
+    string
+  > & { review?: CashReview })[];
 };
 const root = '/enterprise';
 const currency = (v?: string) =>
@@ -304,6 +326,7 @@ export default function EnterprisePage() {
   const [version, reload] = useState(0);
   const [kind, choose] = useState('Bill');
   const [filter, search] = useState('');
+  const [cashDay, setCashDay] = useState('');
   const [past, replay] = useState(0);
   const [scenario, result] = useState<Record<string, string>>();
   const [draft, fill] = useState({ reference: '', amount: '' });
@@ -316,17 +339,26 @@ export default function EnterprisePage() {
       staff ? get<View[]>('/history') : [],
       staff ? get<Data['sites']>('/sites') : undefined,
       ops ? get<Data['ops']>('/operations') : {},
-      drawer ? get<Data['drawer']>('/drawer') : [],
+      drawer ? get<Data['drawer']>(cashDay ? '/drawer?day=' + cashDay : '/drawer') : [],
       get<Data['work']>('/work'),
     ])
       .then(([register, view, history, sites, ops, drawer, work]) => {
-        if (!c.signal.aborted) setData({ ...register, view, history, sites, ops, drawer, work } as Data);
+        if (!c.signal.aborted)
+          setData({
+            ...register,
+            view,
+            history,
+            sites,
+            ops,
+            drawer,
+            work,
+          } as Data);
       })
       .catch((e) => {
         if (!c.signal.aborted) error(getErrorMessage(e));
       });
     return () => c.abort();
-  }, [version, role, staff, drawer, ops]);
+  }, [version, role, staff, drawer, ops, cashDay]);
   async function post(path: string, body: unknown) {
     save(true);
     error('');
@@ -747,10 +779,48 @@ export default function EnterprisePage() {
             <section className="desk-panel">
               <h2>Daily cash count</h2>
               <p>
-                Start with the opening float. Record each physical movement using a unique reference.
-                Count closes today’s drawer. Entries here do not post journals.
+                Start with the opening float. Record each physical movement using a unique
+                reference. Count closes today’s drawer. Entries here do not post journals.
               </p>
-              {role === 'CASHIER' && (
+              <div className="book-tools">
+                <label>
+                  Business day{' '}
+                  <input
+                    type="date"
+                    value={cashDay}
+                    onChange={(e) => {
+                      setCashDay(e.target.value);
+                      setData(undefined);
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  aria-pressed={!cashDay}
+                  onClick={() => {
+                    setCashDay('');
+                    if (cashDay) setData(undefined);
+                  }}
+                >
+                  Today
+                </button>
+              </div>
+              {role === 'TREASURER' && (
+                <p>
+                  After counting, compare each receipt or payment with the original evidence. Only
+                  unused cash lines with the same date, direction and amount appear. Bank-tagged
+                  lines and your own postings are excluded.
+                </p>
+              )}
+              {role !== 'CASHIER' && data.drawer.length > 0 && (
+                <Stats items={{
+                  'Awaiting count': String(data.drawer.filter(x => x.review?.status === 'Awaiting count').length),
+                  'Unmatched movements': String(data.drawer.filter(x => x.review?.status === 'Unmatched').length),
+                  'Reversed postings': String(data.drawer.filter(x => x.review?.status === 'Reversed').length),
+                  'Count variances': String(data.drawer.filter(x => x.kind === 'Count' && Number(x.variance) !== 0).length),
+                }} />
+              )}
+              {role === 'CASHIER' && !cashDay && (
                 <form key={version} onSubmit={form('/drawer')}>
                   <div className="book-fields">
                     <label>
@@ -771,25 +841,111 @@ export default function EnterprisePage() {
                 <table>
                   <thead>
                     <tr>
-                      {['Day', 'Cashier', 'Type', 'Reference', 'Amount', 'Expected', 'Variance'].map(
-                        (k) => (
-                          <th key={k}>{k}</th>
-                        ),
-                      )}
+                      {[
+                        'Day',
+                        'Cashier',
+                        'Type',
+                        'Reference',
+                        'Amount',
+                        'Expected',
+                        'Variance',
+                        ...(role === 'CASHIER' ? [] : ['Journal review']),
+                      ].map((k) => (
+                        <th key={k}>{k}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {data.drawer.map((x, i) => (
-                      <tr key={i}>
-                        <td>{x.day}</td>
-                        <td title={x.cashier}>{x.cashier.slice(0, 8)}</td>
-                        <td>{x.kind}</td>
-                        <td>{x.reference}</td>
-                        <td>{currency(x.amount)}</td>
-                        <td>{currency(x.expected)}</td>
-                        <td>{currency(x.variance)}</td>
+                    {!data.drawer.length && (
+                      <tr>
+                        <td colSpan={role === 'CASHIER' ? 7 : 8}>
+                          No drawer activity for this day.
+                        </td>
                       </tr>
-                    ))}
+                    )}
+                    {data.drawer.map((x) => {
+                      const review = x.review;
+                      const last = review?.history[review.history.length - 1];
+                      const release = last?.action === 'match';
+                      return (
+                        <tr key={x.id}>
+                          <td>{x.day}</td>
+                          <td title={x.cashier}>{x.cashier.slice(0, 8)}</td>
+                          <td>{x.kind}</td>
+                          <td>{x.reference}</td>
+                          <td>{currency(x.amount)}</td>
+                          <td>{currency(x.expected)}</td>
+                          <td>{currency(x.variance)}</td>
+                          {role !== 'CASHIER' && (
+                            <td>
+                              {review ? (
+                                <div className="min-w-60 max-w-sm whitespace-normal">
+                                  <strong>{review.status}{review.sealed ? ' · Period closed' : ''}</strong>
+                                  {last && (
+                                    <details>
+                                      <summary>Review history ({review.history.length})</summary>
+                                      {review.history.map((h) => (
+                                        <p key={h.id} className="break-words">
+                                          {h.action} · {h.time} · {h.reason}
+                                          <br />
+                                          Journal {h.journal}
+                                          <br />
+                                          Line {h.line}
+                                          <br />
+                                          Reviewer {h.reviewer}
+                                        </p>
+                                      ))}
+                                    </details>
+                                  )}
+                                  {role === 'TREASURER' &&
+                                    !review.sealed && (release || review.choices.length > 0) && (
+                                      <form
+                                        key={version}
+                                        onSubmit={form('/drawer/' + x.id + '/review', {
+                                          action: release ? 'release' : 'match',
+                                          previous: last?.id,
+                                        })}
+                                      >
+                                        <div className="book-fields">
+                                          {release ? (
+                                            <input name="line" type="hidden" value={last.line} />
+                                          ) : (
+                                            <label>
+                                              Cash line for {x.reference}
+                                              <select name="line" required defaultValue="">
+                                                <option value="" disabled>
+                                                  Select a posting
+                                                </option>
+                                                {review.choices.map((c) => (
+                                                  <option key={c.line} value={c.line}>
+                                                    {c.description} · {c.journal} #{c.number}
+                                                  </option>
+                                                ))}
+                                              </select>
+                                            </label>
+                                          )}
+                                          <label>
+                                            {release ? 'Correction reason' : 'Evidence reference'}
+                                            <input
+                                              name="reason"
+                                              required
+                                              minLength={5}
+                                              maxLength={300}
+                                            />
+                                          </label>
+                                        </div>
+                                        {button(release ? 'Release match' : 'Match cash line')}
+                                      </form>
+                                    )}
+                                </div>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

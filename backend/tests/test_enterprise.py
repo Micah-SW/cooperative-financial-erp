@@ -228,3 +228,105 @@ def test_subscription_month_end():
     assert schedule(rows, item)["effective"] == "2024-02-29"
     rows.tree["sub"].append(bill)
     assert schedule(rows, item)["effective"] == "2024-03-31"
+
+
+@pytest.mark.asyncio
+async def test_cash_review(
+    client,
+    db_session,
+    seeded_accounts,
+    admin_user,
+    treasurer_user,
+    treasurer_headers,
+    cashier_headers,
+    auditor_headers,
+    member_headers,
+):
+    from sqlalchemy import func
+
+    from app.schemas.ledger import JournalEntryCreate, JournalLineInput
+    from app.services.controls import record
+    from app.services.ledger_service import ledger_service
+
+    path = ROOT + "/drawer"
+
+    async def post(actor, ref):
+        data = JournalEntryCreate(
+            entry_date=today(),
+            reference_type="GENERAL",
+            description="Cash receipt " + ref,
+            idempotency_key="cash-review-" + ref,
+            lines=[
+                JournalLineInput(account_code="1010", debit="15.50", credit="0"),
+                JournalLineInput(account_code="5010", debit="0", credit="15.50"),
+            ],
+        )
+        entry = await ledger_service.post_journal_entry(db_session, data, user_id=actor.id)
+        await db_session.commit()
+        return entry
+
+    entry = await post(admin_user, "original")
+    await post(treasurer_user, "self")
+
+    async def items(headers=treasurer_headers):
+        res = await client.get(path, headers=headers)
+        assert res.status_code == 200, res.text
+        return {r["reference"]: r for r in res.json()}
+
+    async def cash(kind, ref, amount):
+        r = await client.post(
+            path, headers=cashier_headers, json={"kind": kind, "reference": ref, "amount": amount}
+        )
+        assert r.status_code == 200, r.text
+
+    await cash("Float", "OP", "10")
+    await cash("Received", "AB", "15.50")
+    await cash("Received", "CD", "15.50")
+    await cash("Paid", "EF", "15.50")
+    assert (await items())["AB"]["review"]["status"] == "Awaiting count"
+    await cash("Count", "CL", "25.50")
+    assert (await client.get(path, headers=member_headers)).status_code == 403
+    assert (await items(cashier_headers))["AB"]["review"] is None
+    rows = await items()
+    assert not rows["EF"]["review"]["choices"]
+    (choice,) = rows["AB"]["review"]["choices"]
+    assert choice["journal"] == str(entry.id)
+    body = {"action": "match", "line": choice["line"], "reason": "Receipt AB-123"}
+
+    async def review(ref, code, headers=treasurer_headers):
+        res = await client.post(
+            path + "/" + rows[ref]["id"] + "/review", headers=headers, json=body
+        )
+        assert res.status_code == code, res.text
+        return res.json()
+
+    for actor in (auditor_headers, cashier_headers, member_headers):
+        await review("AB", 403, actor)
+    await review("OP", 409)
+    await review("EF", 409)
+    matched = await review("AB", 200)
+    await review("AB", 409)
+    await review("CD", 409)
+    assert (await items(auditor_headers))["AB"]["review"]["status"] == "Matched"
+    body.update(action="release", previous=matched["id"], reason="Wrong receipt selected")
+    released = await review("AB", 200)
+    await review("AB", 409)
+    body.update(action="match", previous=released["id"])
+    await review("AB", 200)
+    assert await db_session.scalar(select(func.count()).select_from(JournalEntry)) == 2
+    await ledger_service.reverse_journal_entry(
+        db_session,
+        original_entry_id=entry.id,
+        reason="Incorrect posting",
+        reversed_by=admin_user.id,
+    )
+    await db_session.commit()
+    final = (await items())["AB"]["review"]
+    assert final["status"] == "Reversed" and len(final["history"]) == 3
+    await record(db_session, "close", admin_user.id, {}, "test-close", today())
+    await db_session.commit()
+    body.update(action="release", previous=final["history"][-1]["id"])
+    response = await client.post(
+        path + "/" + rows["AB"]["id"] + "/review", json=body, headers=treasurer_headers
+    )
+    assert response.status_code in (400, 409, 422) and "closed" in response.text.lower()

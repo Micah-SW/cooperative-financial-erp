@@ -273,3 +273,41 @@ test('marble finish follows theme and remembers the classic alternative', async 
     expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   }
 });
+
+
+test('treasurer reviews a cash line and releases a mistaken match with evidence', async ({ page }) => {
+  await signIn(page, 'TREASURER');
+  await expect(page.getByText('December deposit').first()).toBeVisible();
+  const history: Record<string, string>[] = [];
+  await page.route('**/api/v1/enterprise/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/review')) {
+      const payload = request.postDataJSON();
+      history.push({ ...payload, reviewer: 'treasurer', journal: 'J01', id: 'R' + history.length });
+      return route.fulfill({ json: {} });
+    }
+    const linked = history.length === 1;
+    const row = {
+      day: '2026-12-01', cashier: 'cashier-id', id: 'movement', kind: 'Received',
+      reference: 'AB', amount: '15.50', expected: '25.50', variance: '0',
+      review: { history, status: linked ? 'Matched' : 'Unmatched',
+        choices: linked ? [] : [{ line: 'L01', journal: 'J01', description: 'Cash deposit', number: 1 }] },
+    };
+    const json = url.pathname.endsWith('/drawer') ? [row] :
+      { alerts: [], matches: [], history: {}, tasks: [], people: [] };
+    return route.fulfill({ json });
+  });
+  await page.route('**/api/v1/enterprise', route => route.fulfill({ json: {} }));
+  await page.goto('/enterprise');
+  await page.getByRole('button', { name: 'Drawer', exact: true }).click();
+  await page.getByLabel('Cash line for AB').selectOption('L01');
+  await page.getByLabel('Evidence reference').fill('Receipt AB');
+  await page.getByRole('button', { name: 'Match cash line' }).click();
+  await expect(page.getByText('Matched', { exact: true })).toBeVisible();
+  await page.getByLabel('Correction reason').fill('Incorrect receipt');
+  await page.getByRole('button', { name: 'Release match' }).click();
+  await page.getByText('Review history (2)').click();
+  await expect(page.getByText(/Incorrect receipt/)).toBeVisible();
+  expect(history[1]).toMatchObject({ action: 'release', line: 'L01', previous: 'R0' });
+});

@@ -15,6 +15,7 @@ from app.core.enums import UserRole
 from app.models import Account, BankAccount, Control, User
 from app.schemas.ledger import JournalEntryCreate, JournalLineInput
 from app.services.controls import check_open, lock, record, today
+from app.services.drawer import reconcile_day
 from app.services.ledger_service import ledger_service
 from app.services.trade import accepted, register, schedule, used
 
@@ -326,18 +327,76 @@ class Cash(BaseModel):
 
 
 @router.get("/drawer")
-async def drawer(db: AsyncSession = session, user: User = drawer_reader):
+async def drawer(db: AsyncSession = session, user: User = drawer_reader, day: date | None = None):
+    day = day or today()
     q = (
         select(Control)
-        .where(Control.kind == "drawer")
+        .where(Control.kind == "drawer", Control.through == day)
         .order_by(Control.created_at.desc())
-        .limit(300)
     )
     if user.role == "CASHIER":
         q = q.where(Control.author == user.id)
+    reviews = {} if user.role == "CASHIER" else await reconcile_day(db, day, user.id)
     return [
-        dict(**x.payload, day=str(x.through), cashier=str(x.author)) for x in await db.scalars(q)
+        dict(
+            **x.payload,
+            id=str(x.id),
+            day=str(x.through),
+            cashier=str(x.author),
+            review=reviews.get(str(x.id)),
+        )
+        for x in await db.scalars(q)
     ]
+
+
+class DrawerReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["match", "release"]
+    line: UUID
+    reason: str = Field(min_length=5, max_length=300)
+    previous: UUID | None = None
+
+
+@router.post("/drawer/{movement}/review")
+async def review_cash(
+    movement: UUID, body: DrawerReview, db: AsyncSession = session, user: User = checker
+):
+    await lock(db, exclusive=True)
+    row = await db.get(Control, movement)
+    ensure(
+        row is not None and row.kind == "drawer" and row.author != user.id,
+        "Select another cashier's movement",
+    )
+    await check_open(db, row.through)
+    key = str(movement)
+    review = (await reconcile_day(db, row.through, user.id)).get(key)
+    ensure(review is not None, "Only receipts and payments can be matched")
+    last = review["history"][-1] if review["history"] else {}
+    ensure(
+        last.get("id") == (str(body.previous) if body.previous else None),
+        "Review changed. Refresh the drawer.",
+    )
+    if body.action == "match":
+        candidate = next((c for c in review["choices"] if c["line"] == str(body.line)), None)
+        ensure(candidate is not None, "Choose an available independent cash line after counting")
+        journal = candidate["journal"]
+    else:
+        ensure(
+            last.get("action") == "match" and last["line"] == str(body.line),
+            "Select the current match to release",
+        )
+        journal = last["journal"]
+    payload = dict(**body.model_dump(mode="json"), movement=key, journal=journal)
+    event = await record(
+        db,
+        "drawer_review",
+        user.id,
+        payload,
+        f"drawer-review:{key}:{body.previous or 'first'}",
+        row.through,
+    )
+    await db.commit()
+    return {"id": str(event.id)}
 
 
 @router.post("/drawer")
@@ -346,6 +405,8 @@ async def cash(
 ):
     await lock(db, exclusive=True)
     day = today()
+    await check_open(db, day)
+    ensure(c.kind not in ("Received", "Paid") or c.amount > 0, "Movement must be positive")
     rows = [
         x.payload
         for x in await db.scalars(

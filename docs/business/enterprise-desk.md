@@ -31,7 +31,7 @@ Check these reserved account codes before enabling the register on an existing c
 
 ## Daily work
 
-- **Cashier** records opening float, physical receipts and payments, then counted cash. One count closes that account’s drawer for the local day. This is an independent manual cashbook. Treasury should reconcile it against actual receipts and the ledger. Variances appear in Outlook for 30 days.
+- **Cashier** records opening float, physical receipts and payments, then counted cash. One count closes that account’s drawer for the local day. This is an independent manual cashbook. Treasury can reconcile counted movements in the Drawer tab. Variances appear in Outlook for 30 days.
 - **Officer and administrator** can assign requests. Each recipient can submit one reply. Administrators and officers can read every request, so keep sensitive documents in the vault. Only membership requests may go to members.
 - **Auditor** can inspect balances, signals, posting decisions, drawers and account readiness. Review signals identify items for investigation. Equal voucher amounts and grouped spending can have legitimate explanations.
 - **Operations** shows latest archive, close and policy dates, plus counts for MFA gaps and incomplete addresses. A date alone cannot verify service uptime or backup recovery.
@@ -65,11 +65,20 @@ Run **Scenarios** with a collection probability and proposed spend. Each unpaid 
 
 **Reports** supports an explicit vocabulary of metrics and time periods, including “What was revenue last year?” and “Show balance sheet last quarter”. It produces a live ledger answer with a JSON export and print option. Monthly replay reads the saved reports. It does not rebuild an entire historical database. See the [two-year rehearsal](wanza-rehearsal.md).
 
+## Reconcile a drawer
+
+1. The cashier records a float, each receipt and payment, then a physical count. The business day uses Addis Ababa time. A count closes that cashier’s drawer even when there is a variance.
+2. The treasurer opens **Enterprise desk → Drawer** and selects the business day. Compare the original receipt or voucher with the posting before selecting a cash line. An equal amount alone cannot establish a match.
+3. Enter the evidence reference and choose **Match cash line**. The review links one movement to one unused, unreversed line on account 1010 with the same day, direction and amount. Bank-tagged lines and the treasurer’s own postings are excluded. Floats and counts remain separate from journal matching.
+4. For an incorrect match, enter the reason and choose **Release match**. Auditors can inspect previous reviews, including timestamps, reviewer IDs and journal references. A reversed posting is flagged for review. Sealed periods are read-only.
+
+These reviews never post or reverse money. Investigate variances, missing counts and unmatched lines before sealing a month. The seal does not enforce this manual step. Split receipts, grouped deposits and postings on different dates require separate investigation.
+
 ## Remaining release work
 
 | Phase | What still needs acceptance or implementation |
 | --- | --- |
-| I | Full legacy member, loan and subledger cutover, granular permission administration, correction of depreciated or scheduled items, drawer-to-journal reconciliation and deployment-host recovery |
+| I | Full legacy member, loan and subledger cutover, granular permission administration, correction of depreciated or scheduled items, split and grouped cash reconciliation and deployment-host recovery |
 | II | Reconcile remaining report definitions, validate matching on real bank statements, handle gaps in source history and connect operational alerts to monitored channels |
 | III | Validate scenarios against observed cooperative outcomes, handle scanned documents, expand equipment lifecycle and project change-order controls, support deeper point-in-time replay |
 | IV | Long-lived external identities and authenticated partner accounts, dedicated developer role, full workflow transitions, branch-level access boundaries and commercial multi-organization isolation |
