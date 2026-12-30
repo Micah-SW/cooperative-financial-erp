@@ -21,9 +21,11 @@ A self-hosted workspace for cooperatives that manage member savings, rental inco
 | What did the board decide? | Governance and vault | Record meetings and votes, manage supporting documents and publish approved records. |
 | Can a figure be explained? | Reports and audit trail | Review period activity, journal entries and recorded actions. |
 
-[Treasury dashboard in dark mode](docs/assets/treasury.png) · [Mobile dashboard](docs/assets/phone.png) · [See the review inbox](docs/assets/approvals.png) · [Explore a lease on mobile](docs/assets/leases-mobile.png) · [View sign-in](docs/assets/login.png)
+[Dark marble overview](docs/assets/overview-dark.png) · [Treasury dashboard in dark mode](docs/assets/treasury.png) · [Mobile dashboard](docs/assets/phone.png) · [See the review inbox](docs/assets/approvals.png) · [Explore a lease on mobile](docs/assets/leases-mobile.png) · [View sign-in](docs/assets/login.png)
 
 ## Reading the dashboard
+
+Use the palette button next to the theme control to switch between copper marble and classic emerald. This browser remembers your finish separately from light, dark or system mode.
 
 Choose a reporting period to compare revenue and expenses. Switch between running totals and bars for individual periods. Use the arrow keys or **View data** to inspect amounts, then open **Financial reports** for the same dates. Fund balances are current snapshots and stay independent of the income period.
 
@@ -37,7 +39,7 @@ The interface includes English and Amharic language options, Ethiopian and Grego
 
 ## Evaluating this release
 
-The dashboard update passed **13 browser tests** and a focused income report test. The earlier release rehearsal covered **220 selected backend tests** and **14 screens at two viewport sizes**. The team also tested a duplicate rent payment and an encrypted database restore using synthetic records. [Read the results and limitations](docs/operations/release-review.md).
+The dashboard update passed **14 browser tests** and a focused income report test. The earlier release rehearsal covered **220 selected backend tests** and **14 screens at two viewport sizes**. The team also tested a duplicate rent payment and an encrypted database restore using synthetic records. [Read the results and limitations](docs/operations/release-review.md).
 
 Before using real records, agree on financial policies, verify access for each role, reconcile opening balances and demonstrate recovery on the intended host. The [launch checklist](docs/business/launch-checklist.md) identifies who should approve each step.
 

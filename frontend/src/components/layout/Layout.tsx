@@ -7,6 +7,11 @@ import { GlobalSearchModal } from '../ui/GlobalSearchModal';
 import { useLanguage } from '../../context/LanguageContext';
 
 export const Layout: React.FC = () => {
+  const [marble, setMarble] = useState(() => localStorage.getItem('coop_finish') !== 'classic');
+  const toggleFinish = () => {
+    localStorage.setItem('coop_finish', marble ? 'classic' : 'marble');
+    setMarble(!marble);
+  };
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const { t, language } = useLanguage();
@@ -53,7 +58,7 @@ export const Layout: React.FC = () => {
   }, []);
 
   return (
-    <div className="workspace flex h-dvh bg-[#f5f7f5] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 overflow-hidden font-sans transition-colors">
+    <div data-finish={marble ? 'marble' : 'classic'} className="workspace flex h-dvh bg-[#f5f7f5] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 overflow-hidden font-sans transition-colors">
       {/* WCAG 2.2 Accessible Skip to Content Link */}
       <a
         href="#main-content"
@@ -69,6 +74,8 @@ export const Layout: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Sticky Institutional Header */}
         <Header
+          marble={marble}
+          onToggleFinish={toggleFinish}
           onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
           onOpenSearch={() => setSearchOpen(true)}
         />

@@ -10,6 +10,7 @@ import { ThemeToggle } from '../ui/ThemeToggle';
 import { NotificationBell } from '../ui/NotificationBell';
 import {
   Menu,
+  Palette,
   LogOut,
   Calendar,
   Search,
@@ -18,11 +19,13 @@ import {
 } from 'lucide-react';
 
 export interface HeaderProps {
+  marble: boolean;
+  onToggleFinish: () => void;
   onToggleSidebar: () => void;
   onOpenSearch?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch }) => {
+export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch, marble, onToggleFinish }) => {
   const { logout } = useAuth();
   const { language, t } = useLanguage();
   const location = useLocation();
@@ -157,6 +160,16 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
         <LanguageToggle />
 
         {/* Theme Switcher */}
+        <button
+          type="button"
+          className="finish-toggle"
+          aria-pressed={marble}
+          aria-label={language === 'am' ? 'የእብነ በረድ ገጽታ' : 'Marble finish'}
+          title={language === 'am' ? 'የእብነ በረድ ገጽታ' : marble ? 'Switch to classic emerald' : 'Switch to copper marble'}
+          onClick={onToggleFinish}
+        >
+          <Palette size={16} />
+        </button>
         <ThemeToggle />
 
         {/* Actionable Notification Bell & Drawer */}

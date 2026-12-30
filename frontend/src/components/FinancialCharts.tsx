@@ -361,7 +361,7 @@ export function Trend({
 
 export function Allocation({ funds, am }: { funds?: FundResponse[] | null; am: boolean }) {
   const [hover, set] = useState<number>();
-  const colors = ['var(--jade)', 'var(--copper)', '#99aaa0', '#b9a1ce', '#7e9ec8', '#c5bb73'];
+  const colors = ['var(--fund-primary, var(--jade))', 'var(--fund-secondary, var(--copper))', 'var(--fund-third, #99aaa0)', '#b9a1ce', '#7e9ec8', '#c5bb73'];
   const rows = [...(funds ?? [])].sort((a, b) => Number(b.current_balance) - Number(a.current_balance));
   const total = rows.reduce((n, f) => n + cents(f.current_balance), 0);
   const valid = total > 0 && rows.every((f) => Number(f.current_balance) >= 0);

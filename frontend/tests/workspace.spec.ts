@@ -244,3 +244,32 @@ test('empty periods and negative balances do not produce misleading charts', asy
   await expect(page.locator('.fund-ring')).toHaveCount(0);
   await expect(page.getByRole('slider')).toHaveCount(0);
 });
+
+test('marble finish follows theme and remembers the classic alternative', async ({ page }, info) => {
+  await signIn(page);
+  await expect(page.getByText('Review imbalance')).toBeVisible();
+  const finish = page.getByRole('button', { name: 'Marble finish' });
+  const workspace = page.locator('.workspace');
+  await expect(finish).toHaveAttribute('aria-pressed', 'true');
+  await expect(workspace).toHaveCSS('background-image', /carrara\.webp/);
+  await page.getByRole('button', { name: /Switch to Light theme/i }).click();
+  await page.getByRole('button', { name: /Switch to Dark theme/i }).click();
+  await expect(workspace).toHaveCSS('background-image', /noir\.webp/);
+  await page.evaluate(async () => {
+    const image = new Image();
+    image.src = '/noir.webp';
+    await image.decode();
+  });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('overview-dark.png') });
+  await finish.click();
+  await expect(workspace).toHaveAttribute('data-finish', 'classic');
+  await page.reload();
+  await expect(finish).toHaveAttribute('aria-pressed', 'false');
+  await finish.click();
+  for (const width of [320, 360, 390, 768, 1024]) {
+    await page.setViewportSize({ width, height: 840 });
+    const header = page.locator('header').first();
+    expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+});
