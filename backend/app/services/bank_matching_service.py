@@ -142,6 +142,9 @@ class BankMatchingService:
 
         batch_id = uuid.uuid4()
         now = datetime.now(UTC)
+        if min_date:
+            from app.services.controls import check_open
+            await check_open(db,min_date)
         batch = BankStatementBatch(
             id=batch_id,
             bank_account_id=bank_account_id,
@@ -202,6 +205,9 @@ class BankMatchingService:
         lines = (await db.execute(lines_stmt)).scalars().all()
 
         # Cache active members and recent unlinked contributions/rent
+        from app.services.controls import rules
+        policy = await rules(db)
+        dues = policy.refundable + policy.operating
         members_stmt = select(Member).where(Member.status == "ACTIVE")
         active_members = (await db.execute(members_stmt)).scalars().all()
 
@@ -275,13 +281,13 @@ class BankMatchingService:
                         suggested_label = f"Member: {m.full_name} ({m.member_number})"
                         break
 
-            # --- Tier 5: Standard ETB 350.00 Contribution Multiple ---
-            if confidence == Decimal("0.00") and line.amount > 0 and (line.amount % Decimal("350.00") == Decimal("0.00")):
+            # --- Tier 5: Configured Contribution Multiple ---
+            if confidence == Decimal("0.00") and line.amount > 0 and (line.amount % dues == Decimal("0.00")):
                 confidence = Decimal("60.00")
                 rule = "TIER_5_STANDARD_CONTRIBUTION_MULTIPLE"
                 suggested_type = "CONTRIBUTION"
                 suggested_label = (
-                    f"Standard Contribution Multiple ({int(line.amount // Decimal('350.00'))} cycles)"
+                    f"Standard Contribution Multiple ({int(line.amount // dues)} cycles)"
                 )
 
             # Save suggestion to DB line

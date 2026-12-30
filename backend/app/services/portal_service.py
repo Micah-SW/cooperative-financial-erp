@@ -124,6 +124,7 @@ class PortalService:
             kyc.payout_account_number = kyc_in.payout_account_number
             kyc.payout_account_holder = kyc_in.payout_account_holder
             kyc.verification_status = "PENDING"
+            kyc.verified_at = kyc.verified_by = kyc.verification_notes = None
             kyc.updated_at = now
         else:
             kyc = MemberKYC(
@@ -163,16 +164,25 @@ class PortalService:
         verifier_id: uuid.UUID,
         status: str,
         notes: str | None = None,
+        revision: str | None = None,
     ) -> MemberKYC:
         """Administrative verification or rejection of member KYC."""
         if status not in ("VERIFIED", "REJECTED"):
             raise ValidationError("Status must be either VERIFIED or REJECTED.")
 
-        stmt = select(MemberKYC).where(MemberKYC.member_id == member_id)
+        stmt = select(MemberKYC).where(MemberKYC.member_id == member_id).with_for_update().execution_options(populate_existing=True)
         kyc = (await db.execute(stmt)).scalar_one_or_none()
         if not kyc:
             raise NotFoundException("Member KYC record not found.")
 
+        from app.services.controls import today
+        verifier = await db.get(User,verifier_id)
+        if verifier.member_id == member_id:
+            raise ValidationError("A different person must review this identity.")
+        if kyc.verification_status!="PENDING" or (revision and revision!=(kyc.updated_at or kyc.created_at).isoformat()):
+            raise ValidationError("Submission changed or already reviewed. Reload the queue.")
+        if status=="VERIFIED" and kyc.id_expiry_date and kyc.id_expiry_date<today():
+            raise ValidationError("Request a current document before verification.")
         now = datetime.now(UTC)
         kyc.verification_status = status
         kyc.verified_by = verifier_id

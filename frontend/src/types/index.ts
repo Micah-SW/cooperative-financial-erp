@@ -500,6 +500,8 @@ export interface FundCreate {
 }
 
 export interface FundResponse {
+  reconciled?: boolean | null;
+  variance?: string | null;
   id: string;
   name: string;
   fund_type: FundType;
@@ -510,6 +512,7 @@ export interface FundResponse {
 }
 
 export interface FundTransferCreate {
+  request_id?: string;
   source_fund_id: string;
   destination_fund_id: string;
   amount: string | number;

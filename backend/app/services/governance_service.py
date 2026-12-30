@@ -1,7 +1,7 @@
 """
 Board Governance & Resolutions Service.
 
-Manages formal cooperative board meetings, quorum calculations (present / eligible >= 67%),
+Manages formal cooperative board meetings, quorum calculations (configured fraction),
 meeting minutes, voting resolutions (adopted/rejected), and signatory records.
 """
 
@@ -41,10 +41,12 @@ class GovernanceService:
         if (await db.execute(dup_stmt)).scalar_one_or_none():
             raise ValidationError(f"Meeting number '{meeting_in.meeting_number}' already exists.")
 
-        # Quorum calculation: >= 67% (two-thirds supermajority)
+        from app.services.controls import rules
+        policy = await rules(db)
         quorum_pct = (Decimal(str(meeting_in.members_present_count)) / Decimal(str(meeting_in.total_eligible_members))) * Decimal("100.00")
         quorum_pct = Decimal(str(round(quorum_pct, 2)))
-        is_quorum_met = quorum_pct >= Decimal("67.00")
+        is_quorum_met = (meeting_in.members_present_count * policy.quorum_denominator
+                         >= meeting_in.total_eligible_members * policy.quorum_numerator)
 
         meeting = BoardMeeting(
             id=uuid.uuid4(),
@@ -155,7 +157,7 @@ class GovernanceService:
         if not meeting.is_quorum_met:
             raise ValidationError(
                 f"Quorum not achieved for meeting '{meeting.meeting_number}' "
-                f"({meeting.quorum_percentage}% < 67.00%). Cannot adopt resolutions without legal quorum."
+                f"({meeting.quorum_percentage}% attendance). Meeting threshold not reached."
             )
 
         if resolution_in.votes_in_favor + resolution_in.votes_against + resolution_in.votes_abstained > meeting.members_present_count:

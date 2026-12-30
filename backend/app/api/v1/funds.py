@@ -32,7 +32,12 @@ async def get_fund(
     db: AsyncSession = Depends(get_db),
 ) -> FundResponse:
     fund = await fund_service.get_fund(db, id)
-    return FundResponse.model_validate(fund)
+    from app.services.controls import reconciliation
+    result = FundResponse.model_validate(fund)
+    row = next(x for x in (await reconciliation(db))[0] if x.fund_id==id)
+    result.reconciled = row.is_reconciled
+    result.variance = row.variance
+    return result
 
 
 @router.post("/transfers", response_model=FundTransferResponse, status_code=status.HTTP_201_CREATED)

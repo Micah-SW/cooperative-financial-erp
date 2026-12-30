@@ -39,6 +39,7 @@ class KYCSubmitRequest(BaseModel):
 
 
 class KYCVerifyRequest(BaseModel):
+    revision: str | None = None
     verification_status: str = Field(..., pattern=r"^(VERIFIED|REJECTED)$")
     verification_notes: str | None = None
 
@@ -115,8 +116,8 @@ class ContributionScheduleCreate(BaseModel):
     period_end_date: date
     due_date: date
     grace_period_days: int = 15
-    equity_amount: Decimal = Decimal("300.00")
-    operating_amount: Decimal = Decimal("50.00")
+    equity_amount: Decimal = Field(Decimal("300.00"),gt=0,max_digits=15,decimal_places=2)
+    operating_amount: Decimal = Field(Decimal("50.00"),ge=0,max_digits=15,decimal_places=2)
 
 
 class ContributionScheduleResponse(BaseModel):
@@ -270,11 +271,11 @@ class LeaseCreate(BaseModel):
     tenant_name: str = Field(..., min_length=2, max_length=100)
     tenant_phone: str = Field(..., min_length=5, max_length=20)
     tenant_email: str | None = None
-    monthly_rent: Decimal = Field(..., ge=0)
-    deposit_amount: Decimal = Field(Decimal("0.00"), ge=0)
+    monthly_rent: Decimal = Field(..., ge=0, max_digits=15, decimal_places=2)
+    deposit_amount: Decimal = Field(Decimal("0.00"), ge=0, max_digits=15, decimal_places=2)
     lease_start: date
     lease_end: date | None = None
-    annual_escalation_pct: Decimal = Field(Decimal("0.00"), ge=0, le=100)
+    annual_escalation_pct: Decimal = Field(Decimal("0.00"), ge=0, le=100, max_digits=15, decimal_places=2)
     terms: str | None = None
 
 
@@ -337,7 +338,7 @@ class MaintenanceWorkOrderCreate(BaseModel):
     description: str = Field(..., min_length=2)
     category: str = Field(..., pattern=r"^(PLUMBING|ELECTRICAL|STRUCTURAL|HVAC|PAINTING|CLEANING|OTHER)$")
     priority: str = Field("MEDIUM", pattern=r"^(LOW|MEDIUM|HIGH|EMERGENCY)$")
-    estimated_cost: Decimal = Field(Decimal("0.00"), ge=0)
+    estimated_cost: Decimal = Field(Decimal("0.00"), ge=0, max_digits=15, decimal_places=2)
     contractor_name: str | None = None
     contractor_phone: str | None = None
     rental_unit_id: uuid.UUID | None = None
@@ -368,7 +369,7 @@ class MaintenanceWorkOrderResponse(BaseModel):
 
 
 class WorkOrderCompleteRequest(BaseModel):
-    actual_cost: Decimal = Field(..., ge=0)
+    actual_cost: Decimal = Field(..., ge=0, max_digits=15, decimal_places=2)
     bank_account_id: uuid.UUID
     notes: str | None = None
 
@@ -381,7 +382,7 @@ class ProjectPhaseCreate(BaseModel):
     phase_number: int = Field(..., ge=1)
     name: str = Field(..., min_length=2, max_length=150)
     description: str | None = None
-    budget: Decimal = Field(..., ge=0)
+    budget: Decimal = Field(..., ge=0, max_digits=15, decimal_places=2)
     start_date: date
     target_completion_date: date | None = None
 
@@ -409,8 +410,8 @@ class ContractorContractCreate(BaseModel):
     contractor_tin: str = Field(..., min_length=2, max_length=50)
     contractor_phone: str = Field(..., min_length=5, max_length=50)
     scope_of_work: str = Field(..., min_length=2)
-    total_contract_value: Decimal = Field(..., gt=0)
-    retention_pct: Decimal = Field(Decimal("5.00"), ge=0, le=20)
+    total_contract_value: Decimal = Field(..., gt=0, max_digits=15, decimal_places=2)
+    retention_pct: Decimal = Field(Decimal("5.00"), ge=0, le=20, max_digits=15, decimal_places=2)
     signed_date: date
     phase_id: uuid.UUID | None = None
 
@@ -438,7 +439,7 @@ class ProjectMilestoneCreate(BaseModel):
     milestone_number: int = Field(..., ge=1)
     title: str = Field(..., min_length=2, max_length=150)
     deliverable_description: str = Field(..., min_length=2)
-    gross_amount: Decimal = Field(..., gt=0)
+    gross_amount: Decimal = Field(..., gt=0, max_digits=15, decimal_places=2)
     engineer_certificate_ref: str | None = None
 
 
@@ -497,8 +498,8 @@ class RetentionReleaseRequest(BaseModel):
 
 class ApprovalPolicyCreate(BaseModel):
     transaction_category: str = Field(..., pattern=r"^(EXPENSE|SETTLEMENT|FUND_TRANSFER|CONTRACT_MILESTONE)$")
-    min_amount: Decimal = Field(Decimal("0.00"), ge=0)
-    max_amount: Decimal | None = None
+    min_amount: Decimal = Field(Decimal("0.00"), ge=0, max_digits=15, decimal_places=2)
+    max_amount: Decimal | None = Field(None,ge=0,max_digits=15,decimal_places=2)
     required_role_level_1: str = Field(..., min_length=2, max_length=20)
     required_role_level_2: str | None = None
     requires_dual_approval: bool = False
@@ -522,7 +523,7 @@ class ApprovalPolicyResponse(BaseModel):
 class ApprovalRequestCreate(BaseModel):
     entity_type: str = Field(..., min_length=2, max_length=50)
     entity_id: uuid.UUID
-    amount: Decimal = Field(..., gt=0)
+    amount: Decimal = Field(..., gt=0, max_digits=15, decimal_places=2)
     category: str = Field(..., pattern=r"^(EXPENSE|SETTLEMENT|FUND_TRANSFER|CONTRACT_MILESTONE)$")
 
 

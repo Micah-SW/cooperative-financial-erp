@@ -5,6 +5,7 @@ Responsibility:
     - Aggregate version 1 API routers for inclusion in FastAPI application
 """
 
+from app.api.v1 import executive, enterprise
 from fastapi import APIRouter, Depends
 
 from app.core.dependencies import require_role
@@ -85,3 +86,7 @@ api_router.include_router(vault.router, prefix="/vault", tags=["Document Vault"]
 api_router.include_router(advanced_reports.router, dependencies=staff, prefix="/reports/advanced", tags=["Advanced Reports"])
 
 api_router.include_router(reviews.router, prefix="/reviews", tags=["Reviews"])
+
+api_router.include_router(executive.router, prefix="/executive", tags=["Executive review"])
+
+api_router.include_router(enterprise.router,prefix="/enterprise",tags=["Enterprise"])

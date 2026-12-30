@@ -64,6 +64,7 @@ async def verify_member_kyc(
         verifier_id=current_user.id,
         status=payload.verification_status,
         notes=payload.verification_notes,
+        revision=payload.revision,
     )
     await db.commit()
     return KYCResponse.model_validate(kyc)
@@ -90,3 +91,15 @@ async def get_my_statement(
     """Retrieve personal financial statement reconciled to the double-entry general ledger."""
     member = await portal_service.get_user_member(db, current_user.id)
     return await report_service.member_statement(db, member.id, from_date=from_date, to_date=to_date)
+
+
+@router.get("/kyc/review")
+async def pending_identity_reviews(current_user: User=Depends(require_role(UserRole.ADMIN,UserRole.OFFICER)),
+                                   db: AsyncSession=Depends(get_db)):
+    from sqlalchemy import select
+    from app.models import Member,MemberKYC
+    rows = await db.execute(select(MemberKYC,Member).join(Member,Member.id==MemberKYC.member_id)
+                            .where(MemberKYC.verification_status=="PENDING").order_by(MemberKYC.created_at))
+    return [dict(member=m.id,name=m.full_name,number=m.member_number,kind=k.id_type,
+                 suffix=k.id_number[-4:],expiry=k.id_expiry_date,revision=(k.updated_at or k.created_at).isoformat())
+            for k,m in rows if m.id!=current_user.member_id]

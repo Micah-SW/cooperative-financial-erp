@@ -1,4 +1,5 @@
 // Run only with the disposable PostgreSQL workspace fixture.
+import { randomUUID } from 'node:crypto';
 import { chromium } from '@playwright/test';
 const origin = process.env.DRILL_ORIGIN || 'http://127.0.0.1:47591';
 if (!/^http:\/\/127\.0\.0\.1:4759[12]$/.test(origin) || process.env.COOP_DISPOSABLE !== 'yes')
@@ -47,6 +48,8 @@ try {
   ).json();
   const suggestions = await post('bank/batches/' + batch.id + '/match');
   if (suggestions.length !== 1) throw Error('Bank review');
+  await post('bank/imports/'+suggestions[0].line_id+'/park');
+  await request('POST','bank/imports/'+suggestions[0].line_id+'/park',{},[409,422]);
   const meeting = await post('governance/meetings', {
     meeting_number: id,
     meeting_date: date,
@@ -140,13 +143,70 @@ try {
   await page.getByRole('button', { name: 'View data' }).click();
   await page.locator('.period-table tr').filter({ hasText: date }).filter({ hasText: '100.00' }).waitFor();
   console.log('Verified daily revenue and dashboard data table against rent payment');
+  const board = await (await request('GET','executive/report?start='+date+'&end='+date)).json();
+  if(!board.balanced || board.summary['Closing cash'] !== '650.00'||board.summary['Net result']!=='100.00')throw Error(JSON.stringify(board.summary));
+  const entries=await (await request('GET','executive/entries?account=4020&end='+date)).json();
+  const trace=await (await request('GET','executive/trace/'+entries[0].id)).json();
+  if(trace.lines.length!==2 || !trace.evidence.length)throw Error('Missing rent trace');
+  const state=await (await request('GET','executive/state')).json();
+  if(!state.archive.some(a=>a.key.startsWith('Week/'))||!state.archive.some(a=>a.key.startsWith('Month/')))throw Error('Archive worker unavailable');
+  await post('executive/propose/'+state.version,{...state.rules,name:'Wanza rehearsal'});
+  await page.goto(origin+'/executive',{waitUntil:'networkidle'});
+  for(const tab of ['Trace','Exceptions','Members','Settlements','Rules','Simulator']){
+    await page.locator('nav.book-nav').getByRole('button',{name:tab,exact:true}).click();
+    await page.waitForLoadState('networkidle');
+    await page.locator('.board-book .desk-panel').first().waitFor({timeout:6000});
+  }
+  await page.getByRole('button',{name:'Run scenario'}).click();
+  await page.getByText('440400.00',{exact:true}).first().waitFor({timeout:8000});
+  console.log('Verified executive tabs, weekly and monthly archives, policy proposal and 12-month simulation')
+  await page.goto(origin+'/enterprise',{waitUntil:'networkidle'});
+  await page.getByText('650.00',{exact:true}).first().waitFor({timeout:8000});
+  for(const name of ['Register','Sites','Replay','Operations','Assignments','Scenarios']){
+    await page.locator('nav.book-nav').getByRole('button',{name,exact:true}).click();
+  }
+  await page.getByRole('button',{name:'Run scenarios',exact:true}).click();
+  await page.getByText('Median · ETB',{exact:true}).waitFor({timeout:8000});
+  console.log('Verified enterprise cash, navigation and collection scenarios');
+  for(const role of ['OFFICER','TREASURER']){
+    const username='stage'+role.toLowerCase();
+    const password=randomUUID()+'y7!Q';
+    await post('users',{username,password,role,full_name:'Stage '+role,email:username+'@example.org'});
+    const desk=await browser.newPage();
+    desk.setDefaultTimeout(10000);
+    await desk.goto(origin+'/login');
+    await desk.fill('#username',username);
+    await desk.fill('#password',password);
+    await desk.getByRole('button',{name:'Sign in',exact:true}).click();
+    await desk.waitForURL('**/dashboard');
+    await desk.goto(origin+'/enterprise');
+    await desk.locator('nav.book-nav').getByRole('button',{name:'Register',exact:true}).click();
+    if(role==='OFFICER'){
+      await desk.getByLabel('Reference',{exact:true}).fill('OFF-001');
+      await desk.fill('input[name=description]','Office supplies');
+      await desk.fill('input[name=amount]','25.05');
+      await desk.fill('input[name=due]',await desk.locator('input[name=effective]').inputValue());
+      await desk.getByRole('button',{name:'Submit',exact:true}).click();
+      await desk.locator('summary').filter({hasText:'Pending · Bill OFF-001'}).waitFor();
+    }else{
+      await desk.locator('summary').filter({hasText:'Pending · Bill OFF-001'}).click();
+      await desk.fill('input[name=reason]','Checked invoice and delivery');
+      await desk.selectOption('select[name=approve]','true');
+      await desk.getByRole('button',{name:'Record decision',exact:true}).click();
+      await desk.locator('summary').filter({hasText:'Approved · Bill OFF-001'}).waitFor();
+    }
+    await desk.close();
+  }
+  const outlook=await (await request('GET','enterprise/outlook')).json();
+  if(outlook.payable!=='25.05'||outlook.headroom!=='624.95')throw Error('Trade ledger mismatch');
+  console.log('Verified officer proposal, treasurer approval and cash after obligations');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 930 });
     await page.evaluate(
       (theme) => localStorage.setItem('coop_theme', theme),
       width === 390 ? 'dark' : 'light',
     );
-    for (const slug of 'dashboard members approvals contributions bank-reconciliation properties leases projects expenses funds reports governance audit-logs settings'.split(
+    for (const slug of 'dashboard executive enterprise members approvals contributions bank-reconciliation properties leases projects expenses funds reports governance audit-logs settings'.split(
       ' ',
     )) {
       await page.goto(origin + '/' + slug, { waitUntil: 'networkidle' });

@@ -12,9 +12,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useTheme } from '../context/ThemeContext';
 import './login.css';
 
 export function LoginPage() {
+  const { effectiveTheme, toggleTheme } = useTheme();
+  const [stone, setStone] = useState(() => localStorage.getItem('coop_finish') !== 'classic');
   const { login, isAuthenticated } = useAuth();
   const { language, toggleLanguage } = useLanguage();
   const am = language === 'am';
@@ -66,7 +69,7 @@ export function LoginPage() {
   }
 
   return (
-    <main className="signin">
+    <main className="signin" data-stone={stone}>
       <div className="highlands">
         <div className="wordmark">
           <img src="/mark.svg" width="54" height="54" alt="" />
@@ -76,10 +79,25 @@ export function LoginPage() {
         </div>
       </div>
       <section>
-        <button className="locale" onClick={toggleLanguage}>
-          <Globe2 size={17} />
-          {am ? 'English' : 'አማርኛ'}
-        </button>
+        <div className="login-tools">
+          <button type="button" onClick={toggleTheme}>
+            {effectiveTheme === 'light' ? 'Dark' : 'Light'}
+          </button>
+          <button
+            type="button"
+            aria-pressed={stone}
+            onClick={() => {
+              localStorage.setItem('coop_finish', stone ? 'classic' : 'marble');
+              setStone(!stone);
+            }}
+          >
+            {stone ? 'Classic' : 'Marble'}
+          </button>
+          <button className="locale" onClick={toggleLanguage}>
+            <Globe2 size={17} />
+            {am ? 'English' : 'አማርኛ'}
+          </button>
+        </div>
         <form onSubmit={submit}>
           <div className="eyebrow">{am ? 'የማህበሩ መግቢያ' : 'Cooperative ERP'}</div>
           <h1>{am ? 'እንኳን ደህና መጡ' : 'Welcome back'}</h1>

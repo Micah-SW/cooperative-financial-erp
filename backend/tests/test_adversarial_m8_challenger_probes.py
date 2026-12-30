@@ -486,6 +486,7 @@ async def test_challenger_contractor_retention_accounting_and_release_invariants
     db_session.add(mall_fund)
 
     project = Project(
+        fund_id=mall_fund_id,
         id=uuid.uuid4(),
         name="Commercial Mall Construction Phase 1",
         budget=Decimal("1000000.00"),
@@ -591,6 +592,13 @@ async def test_challenger_contractor_retention_accounting_and_release_invariants
     retention = (await db_session.execute(ret_stmt)).scalar_one()
     assert retention.status == "HELD"
     assert retention.retention_amount == Decimal("5000.00")
+
+    # Verify the lock before simulating the end of the defect period.
+    from app.core.exceptions import BusinessValidationError
+    with pytest.raises(BusinessValidationError,match="defect liability period"):
+        await project_milestone_service.release_retention(db_session,retention.id,treasurer_user.id,bank_acc.id)
+    retention.release_due_date=date.today()
+    await db_session.flush()
 
     # 4. Release Retention
     released_ret = await project_milestone_service.release_retention(
@@ -998,10 +1006,7 @@ def test_challenger_capability_expansion_schemas_scale_2_empirical_probe():
     r_float = RentInvoicePayRequest(amount=100.5, payment_date=date.today(), bank_reference="REF1")
     assert isinstance(r_float.amount, Decimal)
 
-    r_scale3 = RentInvoicePayRequest(amount=Decimal("100.123"), payment_date=date.today(), bank_reference="REF1")
-    assert r_scale3.amount == Decimal("100.123")
-
-    # Notice: In the downstream ledger layer, JournalLineInput strictly enforces scale-2!
-    # So if r_scale3 were to be used to build a JournalLineInput, it fails immediately with:
-    with pytest.raises(ValueError, match="exceeds 2 decimal places"):
-        JournalLineInput(debit=r_scale3.amount, credit=Decimal("0.00"))
+    with pytest.raises(ValueError,match="decimal places"):
+        RentInvoicePayRequest(amount=Decimal("100.123"),payment_date=date.today(),bank_reference="REF1")
+    with pytest.raises(ValueError,match="exceeds 2 decimal places"):
+        JournalLineInput(debit=Decimal("100.123"),credit=Decimal("0.00"))

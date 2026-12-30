@@ -221,6 +221,7 @@ async def test_adv_milestone_disburse_api_anti_self_approval(
         await db_session.commit()
 
     project = Project(
+        fund_id=mall_fund_id,
         id=uuid.uuid4(),
         name="Mall Tower Construction",
         budget=Decimal("5000000.00"),

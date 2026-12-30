@@ -60,7 +60,7 @@ export const ContributionsPage: React.FC = () => {
   });
 
   const [kpis, setKpis] = useState({
-    totalInflow: '0',
+    refundable:'',operating:'',totalInflow: '0',
     savingsPool: '0',
     operatingDues: '0',
     pendingCount: 0,
@@ -82,8 +82,8 @@ export const ContributionsPage: React.FC = () => {
   const [singleData, setSingleData] = useState<ContributionCreate>({
     member_id: '',
     contribution_date: new Date().toISOString().split('T')[0],
-    member_amount: '300.00',
-    operating_amount: '50.00',
+    member_amount: kpis.refundable,
+    operating_amount: kpis.operating,
     bank_reference: '',
     period_label: new Date().toLocaleDateString('sv-SE', { timeZone: 'Africa/Addis_Ababa' }).slice(0, 7),
     notes: '',
@@ -210,8 +210,8 @@ export const ContributionsPage: React.FC = () => {
         member_number: '',
         member_name: '',
         contribution_date: today,
-        member_amount: '300.00',
-        operating_amount: '50.00',
+        member_amount: kpis.refundable,
+        operating_amount: kpis.operating,
         bank_reference: '',
         period_label: new Date()
           .toLocaleDateString('sv-SE', { timeZone: 'Africa/Addis_Ababa' })
@@ -232,8 +232,8 @@ export const ContributionsPage: React.FC = () => {
           ? r
           : {
               ...r,
-              member_amount: '300.00',
-              operating_amount: '50.00',
+              member_amount: kpis.refundable,
+              operating_amount: kpis.operating,
             },
       ),
     );
@@ -291,7 +291,7 @@ export const ContributionsPage: React.FC = () => {
       header: 'Receipt #',
       accessor: (c: ContributionResponse) => (
         <span className="font-mono text-xs font-semibold text-gray-800">
-          {c.receipt_number || `REC-${c.id.substring(0, 6).toUpperCase()}`}
+          {c.receipt_number || 'Not issued'}
         </span>
       ),
     },
@@ -356,7 +356,7 @@ export const ContributionsPage: React.FC = () => {
             size="sm"
             variant="outline"
             className="p-1.5"
-            title="Print Receipt"
+            title="View status or receipt"
             onClick={() => {
               setSelectedContribution(c);
               setReceiptModalOpen(true);
@@ -443,7 +443,7 @@ export const ContributionsPage: React.FC = () => {
             </button>
           </div>
 
-          <Button variant="primary" onClick={() => setIsSingleModalOpen(true)} className="gap-2">
+          <Button variant="primary" onClick={() => {setSingleData(old=>({...old,member_amount:old.member_amount||kpis.refundable,operating_amount:old.operating_amount||kpis.operating}));setIsSingleModalOpen(true)}} className="gap-2">
             <Plus className="h-4 w-4" />
             Single Contribution
           </Button>
@@ -466,14 +466,14 @@ export const ContributionsPage: React.FC = () => {
           value={`ETB ${parseFloat(kpis.savingsPool).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
           icon={Coins}
           variant="primary"
-          subtitle="ETB 300 / member monthly equity"
+          subtitle="Refundable contributions"
         />
         <KpiCard
           title="Operating Dues (GL 4010)"
           value={`ETB ${parseFloat(kpis.operatingDues).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
           icon={Coins}
           variant="default"
-          subtitle="ETB 50 / member union revenue"
+          subtitle="Operating contributions"
         />
         <KpiCard
           title="Pending Verification Queue"
@@ -547,7 +547,7 @@ export const ContributionsPage: React.FC = () => {
                 onClick={applyDefaultsToAll}
                 className="bg-white"
               >
-                Apply 300/50 Defaults to All
+                Apply {kpis.refundable} / {kpis.operating} to all
               </Button>
               <Button
                 variant="outline"
@@ -815,7 +815,7 @@ export const ContributionsPage: React.FC = () => {
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={singleSubmitting}>
-              Record & Generate Receipt
+              Record contribution
             </Button>
           </div>
         </form>

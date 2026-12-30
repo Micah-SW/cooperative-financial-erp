@@ -30,7 +30,7 @@ def test_migration_files_and_head_revision():
 
     # Milestone 2, 3, 7 & 8 operational workflows as current head
     head = script.get_current_head()
-    assert head == "20261229_0001"
+    assert head == "20261230_0001"
     curr_rev = script.get_revision("20261026_0001")
     assert curr_rev is not None
     assert curr_rev.down_revision == "20261025_0001"
@@ -50,6 +50,7 @@ def test_metadata_contains_only_foundational_and_member_tables():
     expected_tables = {
         "coop.users",
         "coop.reviews",
+        "coop.control_register",
         "coop.audit_log",
         "coop.system_config",
         "coop.members",
@@ -91,7 +92,7 @@ def test_metadata_contains_only_foundational_and_member_tables():
         "coop.board_resolutions",
         "coop.document_vault",
     }
-    assert len(table_keys) == 42
+    assert len(table_keys) == 43
     assert table_keys == expected_tables
 
     # Verify no downstream future business tables leaked into metadata

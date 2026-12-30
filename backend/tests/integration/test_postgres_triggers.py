@@ -139,16 +139,18 @@ async def test_foreign_key_restrict_on_user_and_member(pg_session: AsyncSession)
 
     # Cannot delete user because member and share reference it
     with pytest.raises(DBAPIError) as exc_u:
-        await pg_session.execute(
-            text("DELETE FROM coop.users WHERE id = :id"),
-            {"id": user.id},
-        )
+        async with pg_session.begin_nested():
+            await pg_session.execute(
+                text("DELETE FROM coop.users WHERE id = :id"),
+                {"id": user.id},
+            )
     assert "foreign key constraint" in str(exc_u.value).lower() or "violates foreign key" in str(exc_u.value).lower()
 
     # Cannot delete member because share references it
     with pytest.raises(DBAPIError) as exc_m:
-        await pg_session.execute(
-            text("DELETE FROM coop.members WHERE id = :id"),
-            {"id": member.id},
-        )
+        async with pg_session.begin_nested():
+            await pg_session.execute(
+                text("DELETE FROM coop.members WHERE id = :id"),
+                {"id": member.id},
+            )
     assert "foreign key constraint" in str(exc_m.value).lower() or "violates foreign key" in str(exc_m.value).lower()

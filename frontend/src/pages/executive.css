@@ -1,0 +1,261 @@
+.board-book {
+  color: var(--ink);
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.board-title,
+.book-tools,
+.book-tools form,
+.board-book small,
+.book-link,
+.book-tools button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.board-title {
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.board-title h1,
+.board-title h2 {
+  font-size: clamp(22px, 2.25vw, 34px);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.board-book small,
+.board-book p {
+  color: var(--quiet);
+  font-size: 13px;
+}
+.board-title small {
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  color: var(--link);
+  font-weight: 700;
+}
+.board-book .desk-panel {
+  min-width: 0;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid var(--hair);
+  background: var(--sheet, var(--surface));
+  box-shadow: var(--lift);
+}
+.board-book .desk-panel h2 {
+  font-size: 17px;
+  margin-bottom: 12px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.board-book .desk-panel p {
+  margin: 8px 0;
+}
+.book-tools button,
+.board-book :is(input, select),
+.book-nav > button {
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: var(--surface);
+  padding: 8px 12px;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+.board-book button:disabled {
+  opacity: 0.5;
+}
+.book-tools button:is(:hover, [aria-pressed='true']) {
+  background: var(--inlay, var(--paper));
+  color: var(--ink);
+}
+.book-stats,
+.book-spread,
+.book-fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+.book-stats strong {
+  display: block;
+  font-size: clamp(20px, 1.85vw, 30px);
+  font-weight: 550;
+  letter-spacing: -0.04em;
+  margin-top: 12px;
+}
+.book-stats svg,
+.book-link,
+.book-note a,
+.book-item:hover,
+.board-book details a {
+  color: var(--link);
+}
+.book-note {
+  border-left: 3px solid var(--copper);
+  padding: 12px 16px;
+  background: var(--surface);
+  border-radius: 3px 12px 12px 3px;
+}
+.book-note strong {
+  color: var(--jade);
+}
+.book-spread {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 425px), 1fr));
+}
+.book-scroll {
+  overflow: auto;
+}
+.book-scroll table {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.book-scroll :is(th, td) {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--hair);
+  white-space: nowrap;
+}
+.book-scroll th {
+  color: var(--quiet);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.book-scroll tr > :last-child {
+  text-align: right;
+}
+.book-scroll tbody tr:last-child {
+  font-weight: 600;
+}
+.book-link {
+  gap: 2px;
+}
+.book-item,
+.board-book summary {
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  padding: 13px 0;
+  border-top: 1px solid var(--hair);
+}
+.book-fields {
+  margin: 20px 0;
+}
+.book-fields label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  font-size: 13px;
+  text-transform: capitalize;
+}
+.book-fields label:has(label) {
+  grid-column: 1/-1;
+}
+.book-fields input[type='checkbox'] {
+  justify-self: start;
+  width: 22px;
+  height: 22px;
+}
+.board-book pre {
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .board-book .desk-panel {
+    padding: 13px;
+  }
+  .book-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .book-stats strong {
+    font-size: 17px;
+  }
+  .book-stats small {
+    font-size: 11px;
+  }
+  .book-tools button {
+    padding: 7px 9px;
+  }
+}
+@media print {
+  body:has(.board-book) :is(aside, header, .book-nav, .book-tools, .book-note a) {
+    display: none !important;
+  }
+  body:has(.board-book)
+    :is(.workspace, .workspace > div, #main-content, .board-book, .book-spread, .book-scroll) {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: white !important;
+    color: #201b17 !important;
+  }
+  .board-book {
+    --surface: white;
+    --quiet: #53463b;
+    --ink: black;
+    --hair: #ddd;
+    --link: #883f16;
+    --jade: #00685c;
+    --copper: #ac5822;
+  }
+  .board-book .desk-panel {
+    margin: 10px 0;
+    break-inside: avoid;
+    box-shadow: none;
+    padding: 10px;
+  }
+  .book-scroll :is(td, th) {
+    font-size: 9pt;
+    white-space: normal;
+    padding: 5px;
+  }
+  .book-stats {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .book-stats strong {
+    font-size: 13pt;
+  }
+}
+
+.book-guidance {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 10px;
+}
+.week-bars {
+  display: flex;
+  gap: 2%;
+  height: 180px;
+  position: relative;
+}
+.week-bars::before {
+  content: '';
+  position: absolute;
+  top: 80px;
+  width: 100%;
+  border-top: 1px solid var(--quiet);
+}
+.week-bars div {
+  height: 80px;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  flex: 1;
+  position: relative;
+}
+.week-bars span {
+  width: 70%;
+  border-radius: 4px;
+  print-color-adjust: exact;
+}
+.week-bars small {
+  position: absolute;
+  top: 156px;
+}

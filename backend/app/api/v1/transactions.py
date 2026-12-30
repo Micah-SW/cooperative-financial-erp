@@ -30,6 +30,8 @@ from app.schemas.ledger import (
     TrialBalanceResponse,
 )
 from app.services.ledger_service import ledger_service
+from app.services.controls import require_signoff, bind_signoff, rules
+from app.core.exceptions import BusinessValidationError
 
 router = APIRouter()
 
@@ -85,12 +87,19 @@ async def post_journal_entry(
 ) -> JournalEntryResponse:
     """Post a balanced double-entry journal entry."""
     client_ip = request.client.host if request.client else None
+    if payload.reference_type in ("TRADE","CUT_OFF_IMPORT") or payload.entry_type=="OPENING_BALANCE":
+        raise BusinessValidationError("Use the independently reviewed trade register.")
+    if (await rules(db)).strict and (current_user.role!="OFFICER" or payload.reference_type!="GENERAL"):
+        raise BusinessValidationError("Only an officer may submit a manual GENERAL journal in strict mode.")
+    approval = await require_signoff(db,current_user.id,"Journal",payload.idempotency_key,
+                                     sum(line.debit for line in payload.lines), journal=payload.model_dump_json())
     entry = await ledger_service.post_journal_entry(
         db,
         data=payload,
         user_id=current_user.id,
         ip_address=client_ip,
     )
+    await bind_signoff(db,current_user.id,approval,entry.id)
     await db.commit()
     # Refresh to load lines and accounts
     stmt = (
@@ -112,6 +121,15 @@ async def reverse_journal_entry(
 ) -> JournalEntryResponse:
     """Symmetrically reverse an existing posted journal entry."""
     client_ip = request.client.host if request.client else None
+    original=await db.get(JournalEntry,entry_id)
+    if original and original.source_type=="TRADE":
+        raise BusinessValidationError("Trade postings require a linked adjustment.")
+    if original and original.source_type in ("CONTRIBUTION","SUSPENSE_CLEARING"):
+        raise BusinessValidationError("Use the contribution or bank workflow to preserve balances and receipts.")
+    if (await rules(db)).strict:
+        if not original or original.source_type!="GENERAL" or current_user.role!="OFFICER":
+            raise BusinessValidationError("In strict mode reverse business postings in the originating workflow.")
+    approval = await require_signoff(db,current_user.id,"Reversal",entry_id,0,reason=payload.reason)
     reversal = await ledger_service.reverse_journal_entry(
         db,
         original_entry_id=entry_id,
@@ -120,6 +138,7 @@ async def reverse_journal_entry(
         idempotency_key=payload.idempotency_key,
         ip_address=client_ip,
     )
+    await bind_signoff(db,current_user.id,approval,reversal.id)
     await db.commit()
     stmt = (
         select(JournalEntry)

@@ -29,7 +29,7 @@ async def provision():
                 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA coop TO coop_app;
                 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA coop TO coop_app;
                 REVOKE ALL ON coop.alembic_version FROM coop_app;
-                REVOKE UPDATE,DELETE ON coop.audit_log,coop.journal_entries,
+                REVOKE UPDATE,DELETE ON coop.control_register,coop.audit_log,coop.journal_entries,
                     coop.journal_entry_lines FROM coop_app;
             """)
     finally:

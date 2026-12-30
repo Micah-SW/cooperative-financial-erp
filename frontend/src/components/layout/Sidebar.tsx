@@ -178,6 +178,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
     // 4. Governance & Audit
     {
+      id: 'enterprise',
+      i18nKey: 'nav.enterprise',
+      defaultName: 'Enterprise desk',
+      href: '/enterprise',
+      icon: Landmark,
+      roles: ['ADMIN', 'OFFICER', 'AUDITOR', 'TREASURER','CASHIER','MEMBER','VIEWER'],
+      group: 'governance',
+    },
+    {
+      id: 'executive',
+      i18nKey: 'nav.executive',
+      defaultName: 'Executive review',
+      href: '/executive',
+      icon: ShieldCheck,
+      roles: ['ADMIN', 'OFFICER', 'AUDITOR', 'TREASURER'],
+      group: 'governance',
+    },
+    {
       id: 'reports',
       i18nKey: 'nav.reports',
       defaultName: 'Financial Reports',

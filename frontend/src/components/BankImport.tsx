@@ -87,7 +87,7 @@ export function BankImport({
           {am ? 'ሂሳብ ጨምር' : 'Add account'}
         </Button>
       )}
-      {['ADMIN', 'TREASURER', 'OFFICER'].includes(user?.role || '') && <MatchReview />}
+      {['ADMIN', 'TREASURER', 'OFFICER'].includes(user?.role || '') && <MatchReview reload={reload} />}
       <Button variant="outline" className="gap-2" onClick={() => setMode('import')}>
         <Upload size={16} />
         {am ? 'መግለጫ ጫን' : 'Import CSV'}
@@ -253,13 +253,15 @@ export function BankImport({
 type Batch = { id: string; filename: string; statement_start_date: string; total_lines: number };
 type Match = {
   line_id: string;
+  match_rule_applied?: string;
+  suggested_entity_id?: string;
   bank_reference: string;
   amount: string;
   suggested_entity_label?: string;
   match_confidence?: string;
   narrative?: string;
 };
-function MatchReview() {
+function MatchReview({ reload }: { reload: () => void }) {
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<Batch[]>([]);
   const [rows, setRows] = useState<Match[]>();
@@ -321,8 +323,8 @@ function MatchReview() {
           {rows && (
             <>
               <p>
-                Suggestions only. Check the amount and reference before recording a payment. No ledger
-                entries are created here.
+                Suggestions do not post. Only park a credit after confirming it is absent from the
+                ledger. Clear it in Suspense.
               </p>
               <label>
                 Find a deposit
@@ -346,6 +348,44 @@ function MatchReview() {
                     {r.suggested_entity_label || 'No candidate'}{' '}
                     {r.match_confidence && ' · score ' + Number(r.match_confidence) + '/100'}
                   </p>
+                  <Button
+                    disabled={busy}
+                    variant="outline"
+                    onClick={async () => {
+                      const exact = r.match_rule_applied === 'TIER_1_EXACT_REFERENCE';
+                      if (
+                        !confirm(
+                          exact
+                            ? 'Link this credit to the existing cash entry without posting again?'
+                            : 'Post ETB ' +
+                                r.amount +
+                                ' for ' +
+                                r.bank_reference +
+                                ' to cash and suspense?',
+                        )
+                      )
+                        return;
+                      setBusy(true);
+                      setError('');
+                      try {
+                        await apiPost(
+                          '/bank/imports/' +
+                            r.line_id +
+                            (exact ? '/link/' + r.suggested_entity_id : '/park'),
+                        );
+                        setOpen(false);
+                        reload();
+                      } catch (e) {
+                        setError(getErrorMessage(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    {r.match_rule_applied === 'TIER_1_EXACT_REFERENCE'
+                      ? 'Link existing payment'
+                      : 'Post to suspense'}
+                  </Button>
                 </div>
               ))}
               <div className="toolbar">

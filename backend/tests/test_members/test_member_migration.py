@@ -20,7 +20,7 @@ def test_chapter_04_migration_discovery():
     assert "members and shares" in revision.doc
 
     head = script.get_current_head()
-    assert head == "20261229_0001"
+    assert head == "20261230_0001"
 
 
 def test_chapter_04_migration_script_content():

@@ -133,7 +133,7 @@ export const GovernancePage: React.FC = () => {
       toast.success(
         language === 'am'
           ? 'የቦርድ ስብሰባ ቃለ-ጉባዔ ተመዝግቧል'
-          : 'Board meeting minutes created and quorum verified.',
+          : 'Meeting recorded. Check attendance and quorum on the meeting row.',
       );
       setIsMeetingModalOpen(false);
       setMeetingForm({
@@ -467,7 +467,7 @@ export const GovernancePage: React.FC = () => {
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {language === 'am'
-              ? 'የቦርድ ስብሰባዎች፣ የምልዓተ-ጉባዔ ምጣኔ (>=67%)፣ ውሳኔዎች (UBR-1 እስከ UBR-18) እና የተመሰጠረ ሰነድ ማስቀመጫ'
+              ? 'የቦርድ ስብሰባዎች፣ የምልዓተ-ጉባዔ ምጣኔ፣ ውሳኔዎች (UBR-1 እስከ UBR-18) እና የተመሰጠረ ሰነድ ማስቀመጫ'
               : 'Record meetings and resolutions, then file supporting documents.'}
           </p>
         </div>

@@ -31,7 +31,7 @@ import {
   LoadingSpinner,
 } from '../components/ui';
 import { Landmark, Plus, ArrowRight, ShieldCheck, CheckCircle2, Building2, User } from 'lucide-react';
-import { getErrorMessage } from '../api/client';
+import { apiGet,getErrorMessage } from '../api/client';
 
 export const BankReconciliationPage: React.FC = () => {
   const { language } = useLanguage();
@@ -75,8 +75,10 @@ export const BankReconciliationPage: React.FC = () => {
 
   // Reconcile Form State
   const [selectedMemberId, setSelectedMemberId] = useState('');
-  const [splitMember, setSplitMember] = useState('300.00');
-  const [splitOperating, setSplitOperating] = useState('50.00');
+  const [splitMember, setSplitMember] = useState('');
+  const [dues,setDues]=useState<{refundable:string,operating:string}>()
+  useEffect(()=>{apiGet<{refundable:string,operating:string}>('/contributions/summary').then(setDues).catch(()=>setDues(undefined))},[])
+  const [splitOperating, setSplitOperating] = useState('');
   const [selectedPropertyId, setSelectedPropertyId] = useState('');
   const [units, setUnits] = useState<RentalUnitResponse[]>([]);
   const [selectedUnitId, setSelectedUnitId] = useState('');
@@ -152,15 +154,10 @@ export const BankReconciliationPage: React.FC = () => {
 
   const openReconcileModal = (line: SuspenseDepositResponse) => {
     setReconcileTarget(line);
-    const amt = parseFloat(line.amount);
-    // If standard 350, split 300/50; otherwise split remainder
-    if (amt >= 50) {
-      setSplitMember((amt - 50).toFixed(2));
-      setSplitOperating('50.00');
-    } else {
-      setSplitMember(amt.toFixed(2));
-      setSplitOperating('0.00');
-    }
+    const cents=(value:string)=>{const [n,part='']=value.split('.');return Number(n+part.padEnd(2,'0'))}
+    const standard=dues?.refundable && dues?.operating && cents(line.amount)===cents(dues.refundable)+cents(dues.operating)
+    setSplitMember(standard?dues.refundable:'')
+    setSplitOperating(standard?dues.operating:'')
     setSlipNumber('');
     setReconcileError(null);
     setReconcileNotes('');

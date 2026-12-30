@@ -87,11 +87,64 @@ class BankReconciliationService:
         user_id: uuid.UUID,
         ip_address: str | None = None,
     ) -> BankStatementLine:
+        return await self._park(db,data,user_id,ip_address,None)
+
+    async def link_import(self,db,line_id,source_id,user_id):
+        from app.models import RentalIncome,JournalEntry,JournalLine,Account
+        from app.services.controls import check_open, rules
+        line=await db.get(BankStatementLine,line_id,with_for_update=True,populate_existing=True)
+        if (not line or not line.batch_id or line.status!="UNRECONCILED" or line.amount<=0
+            or line.match_rule_applied!="TIER_1_EXACT_REFERENCE" or line.suggested_entity_id!=source_id):
+            raise BusinessValidationError("Refresh the statement and select an exact match.")
+        await check_open(db,line.statement_date)
+        table=Contribution if line.suggested_entity_type=="CONTRIBUTION" else RentalIncome
+        item=await db.get(table,source_id,with_for_update=True,populate_existing=True)
+        if (not item or not item.journal_entry_id or item.bank_reference.strip().upper()!=line.bank_reference.strip().upper()
+            or (item.bank_account_id and line.bank_account_id!=item.bank_account_id)
+            or (table==Contribution and (item.status!="VERIFIED" or item.total_amount!=line.amount))
+            or (table==RentalIncome and item.amount!=line.amount)):
+            raise BusinessValidationError("The posted record must match the account, amount and reference.")
+        if (await rules(db)).strict and user_id in (line.created_by,item.created_by):
+            raise BusinessValidationError("An independent officer must confirm the match.")
+        journal=item.journal_entry_id
+        debit=await db.scalar(select(JournalLine.id).join(Account,Account.id==JournalLine.account_id).where(
+            JournalLine.journal_entry_id==journal,Account.code=="1010",JournalLine.debit_amount==line.amount,
+            (JournalLine.bank_account_id==line.bank_account_id)|JournalLine.bank_account_id.is_(None)))
+        if (not debit or await db.scalar(select(JournalEntry.id).where(JournalEntry.reversal_of_entry_id==journal))
+            or await db.scalar(select(BankStatementLine.id).where(BankStatementLine.journal_entry_id==journal))):
+            raise BusinessValidationError("No unallocated cash posting matches this credit.")
+        line.status="RECONCILED"
+        line.matched_entity_type=line.suggested_entity_type
+        line.matched_entity_id=source_id
+        line.reconciled_to_id=source_id
+        line.reconciled_to_type=line.suggested_entity_type
+        line.reconciled_by=user_id
+        line.reconciled_at=datetime.now(UTC)
+        line.journal_entry_id=journal
+        await db.flush()
+        await audit_service.log(db,user_id=user_id,action=AuditAction.VERIFY,entity_type="BankStatementLine",
+                                entity_id=line.id,new_values={"journal":str(journal),"matched":str(source_id)})
+        return line
+
+    async def post_import(self,db,line_id,user_id):
+        line = await db.scalar(select(BankStatementLine).where(BankStatementLine.id==line_id).with_for_update())
+        if not line or not line.batch_id or line.status!="UNRECONCILED" or line.journal_entry_id or line.amount<=0:
+            raise BusinessValidationError("Choose a positive, unposted statement credit.")
+        if line.match_rule_applied=="TIER_1_EXACT_REFERENCE":
+            raise BusinessValidationError("Use the existing posting for this exact match.")
+        from app.services.lease_service import payment_key
+        from sqlalchemy import func
+        await payment_key(db,line.bank_account_id,line.bank_reference)
+        if await db.scalar(select(Contribution.id).where(func.upper(func.trim(Contribution.bank_reference))==line.bank_reference.strip().upper())):
+            raise BusinessValidationError("This reference already appears in contributions. Do not post it again.")
+        return await self._park(db,line,user_id,None,line)
+
+    async def _park(self,db,data,user_id,ip_address,existing):
         stmt_dup = select(BankStatementLine).where(BankStatementLine.bank_reference == data.bank_reference)
-        if (await db.execute(stmt_dup)).scalar_one_or_none():
+        if existing is None and (await db.execute(stmt_dup)).scalar_one_or_none():
             raise DuplicateError(f"Bank reference '{data.bank_reference}' already recorded.")
 
-        suspense_id = uuid.uuid4()
+        suspense_id = existing.id if existing else uuid.uuid4()
         effective_date = data.statement_date or data.deposit_date or date.today()
 
         # Automatic Balanced Ledger Posting:
@@ -109,7 +162,7 @@ class BankReconciliationService:
                     account_code="1010",
                     debit=data.amount,
                     credit=Decimal("0.00"),
-                    description="Bank deposit receipt",
+                    description="Bank deposit receipt", bank_account_id=existing.bank_account_id if existing else None,
                 ),
                 JournalLineInput(
                     account_code="2090",
@@ -123,23 +176,28 @@ class BankReconciliationService:
             db, data=entry_payload, user_id=user_id, ip_address=ip_address
         )
 
-        suspense = BankStatementLine(
-            id=suspense_id,
-            bank_reference=data.bank_reference,
-            amount=data.amount,
-            statement_date=effective_date,
-            narrative=data.narrative,
-            status="SUSPENSE",
-            journal_entry_id=entry.id,
-            created_by=user_id,
-        )
-        db.add(suspense)
+        if existing:
+            suspense = existing
+            suspense.status = "SUSPENSE"
+            suspense.journal_entry_id = entry.id
+        else:
+            suspense = BankStatementLine(
+                id=suspense_id,
+                bank_reference=data.bank_reference,
+                amount=data.amount,
+                statement_date=effective_date,
+                narrative=data.narrative,
+                status="SUSPENSE",
+                journal_entry_id=entry.id,
+                created_by=user_id,
+            )
+            db.add(suspense)
         await db.flush()
 
         await audit_service.log(
             db,
             user_id=user_id,
-            action=AuditAction.CREATE,
+            action=AuditAction.UPDATE if existing else AuditAction.CREATE,
             entity_type="BankSuspenseDeposit",
             entity_id=suspense.id,
             ip_address=ip_address,
@@ -162,6 +220,9 @@ class BankReconciliationService:
         if suspense.status != "SUSPENSE":
             raise InvalidStateTransitionError("BankStatementLine", suspense.status, "RECONCILED")
 
+        from app.services.controls import rules
+        if suspense.created_by == user_id and (await rules(db)).strict:
+            raise BusinessValidationError("Have a different reviewer clear this deposit.")
         # Balancing reclassification posting clears Account 2090
         lines = [
             JournalLineInput(
@@ -255,6 +316,9 @@ class BankReconciliationService:
             fund.current_balance += amount
         if data.member_id:
             contrib.journal_entry_id = clear_entry.id
+            await db.flush()
+            from app.services.receipt_service import receipt_service
+            await receipt_service.generate_digital_receipt(db, contrib.id, user_id)
         suspense.status = "RECONCILED"
         suspense.reconciled_journal_entry_id = clear_entry.id
         suspense.reconciled_to_type = "MEMBER" if data.member_id else "TENANT"

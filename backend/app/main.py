@@ -67,7 +67,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         settings.ENVIRONMENT,
         settings.APP_VERSION,
     )
-    yield
+    import asyncio
+    from app.services.board import worker
+    job = asyncio.create_task(worker()) if settings.ENVIRONMENT.lower() not in ("test","testing") else None
+    try:
+        yield
+    finally:
+        if job:
+            job.cancel()
+            await asyncio.gather(job, return_exceptions=True)
     logger.info("Shutting down %s — disposing database engine", settings.APP_NAME)
     await engine.dispose()
 

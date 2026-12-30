@@ -1,0 +1,230 @@
+import pytest
+from sqlalchemy import select
+
+from app.models import BankAccount, JournalEntry
+from app.services.controls import today
+
+ROOT = "/api/v1/enterprise"
+
+
+@pytest.mark.asyncio
+async def test_trade(
+    client,
+    db_session,
+    officer_headers,
+    treasurer_headers,
+    admin_headers,
+    seeded_accounts,
+    viewer_headers,
+):
+    bank = BankAccount(bank_name="Bank", account_number="12345", account_holder="Test", branch="HQ")
+    db_session.add(bank)
+    await db_session.flush()
+    bid = str(bank.id)
+    assert (await client.get(ROOT, headers=viewer_headers)).status_code == 403
+
+    async def submit(kind, ref, value, **kw):
+        body = dict(
+            kind=kind,
+            reference=ref,
+            amount=value,
+            description="New item",
+            effective="2024-01-01",
+            due="2024-12-31",
+            **kw,
+        )
+        assert (await client.post(ROOT, headers=admin_headers, json=body)).status_code == 403
+        r = await client.post(ROOT, headers=officer_headers, json=body)
+        assert r.status_code == 200, r.text
+        assert (await client.post(ROOT, headers=officer_headers, json=body)).status_code == 409
+        return r.json()["id"]
+
+    async def accept(key, status=200):
+        url = ROOT + "/review/" + key
+        body = {"approve": True, "reason": "Checked evidence"}
+        assert (await client.post(url, headers=officer_headers, json=body)).status_code == 403
+        r = await client.post(url, headers=treasurer_headers, json=body)
+        assert r.status_code == status, r.text
+        assert (await client.post(url, headers=treasurer_headers, json=body)).status_code == 409
+
+    await accept(await submit("Opening", "OP", "500", bank=bid))
+    budget = await submit("Budget", "FY", "100")
+    await accept(budget)
+    asset = await submit("Asset", "PC", "100", parent=budget, months=3)
+    other = await submit("Bill", "BO", "50", parent=budget)
+    await accept(asset)
+    await accept(other, 409)
+    await accept(await submit("Settlement", "TX", "90", bank=bid, parent=asset))
+    for amount in ("33.33", "33.33", "33.34"):
+        res = (await client.get(ROOT, headers=treasurer_headers)).json()
+        item = res["agenda"][0]
+        assert item["amount"] == amount
+        r = await client.post(ROOT, headers=officer_headers, json=item)
+        await accept(r.json()["id"])
+    assert len(list(await db_session.scalars(select(JournalEntry)))) == 6
+    entry = await db_session.scalar(
+        select(JournalEntry).where(JournalEntry.description.like("Asset PC%"))
+    )
+    trace = await client.get("/api/v1/executive/trace/" + str(entry.id), headers=treasurer_headers)
+    assert trace.json()["approvals"][0][0] == "Asset", trace.text
+    assert len(trace.json()["evidence"]) >= 5
+    pack = await client.get(
+        "/api/v1/executive/audit-pack?start=2024-01-01&end=2024-03-31", headers=treasurer_headers
+    )
+    assert pack.status_code == 200
+    outlook = (await client.get(ROOT + "/outlook", headers=treasurer_headers)).json()
+    assert outlook["cash"] == "410.00" and outlook["payable"] == "10.00"
+    invoice = await submit("Invoice", "INV01", "123")
+    await accept(invoice)
+    payment = await submit("Settlement", "PAY01", "12", bank=bid, parent=invoice)
+    await accept(payment)
+    outlook = (await client.get(ROOT + "/outlook", headers=treasurer_headers)).json()
+    assert outlook["cash"] == "422.00" and outlook["collectible"] == "111.00"
+    for source, value, status in [
+        (invoice, "123", 409),
+        (payment, "12", 200),
+        (payment, "12", 409),
+    ]:
+        r = await client.post(
+            ROOT,
+            headers=officer_headers,
+            json={
+                "kind": "Reversal",
+                "description": "Documented correction",
+                "reference": "REV01" if status == 200 else "REV02",
+                "amount": value,
+                "parent": source,
+                "effective": str(today()),
+            },
+        )
+        assert r.status_code == status, r.text
+        if status == 200:
+            await accept(r.json()["id"])
+    outlook = (await client.get(ROOT + "/outlook", headers=treasurer_headers)).json()
+    assert outlook["cash"] == "410.00" and outlook["collectible"] == "123.00"
+    await accept(await submit("Subscription", "SUB01", "55", months=1))
+    agenda = (await client.get(ROOT, headers=treasurer_headers)).json()["agenda"]
+    assert agenda[0]["kind"] == "Bill"
+    r = await client.post(ROOT, headers=officer_headers, json=dict(**agenda[0], due="2024-01-31"))
+    await accept(r.json()["id"])
+    assert not (await client.get(ROOT, headers=treasurer_headers)).json()["agenda"]
+
+
+@pytest.mark.asyncio
+async def test_monitoring(
+    client, admin_headers, auditor_headers, member_headers, cashier_headers, db_session
+):
+    from app.services.outlook import snapshot
+
+    await snapshot(db_session)
+    await snapshot(db_session)
+    for path in ("/outlook", "/history", "/sites", "/operations"):
+        result = await client.get(ROOT + path, headers=auditor_headers)
+        assert result.status_code == 200, result.text
+        if path == "/history":
+            assert len(result.json()) == 1
+        assert (await client.get(ROOT + path, headers=member_headers)).status_code == 403
+    for kind, ref, v, expected in [
+        ("Float", "AB", 20, 200),
+        ("Received", "AB", 30, 409),
+        ("Paid", "CD", 10, 200),
+        ("Count", "EF", 9, 200),
+        ("Paid", "GG", 1, 409),
+    ]:
+        r = await client.post(
+            ROOT + "/drawer",
+            headers=cashier_headers,
+            json={"kind": kind, "reference": ref, "amount": v},
+        )
+        assert r.status_code == expected, r.text
+        if kind == "Count":
+            assert r.json()["variance"] == "-1"
+    res = await client.get(ROOT + "/outlook", headers=admin_headers)
+    assert res.json()["alerts"]
+    res = await client.post(
+        ROOT + "/stress", headers=auditor_headers, json={"chance": 90, "extra": 10}
+    )
+    assert res.json()["negative"] == 100
+
+
+@pytest.mark.asyncio
+async def test_assignment(client, admin_headers, officer_headers, member_headers, cashier_headers):
+    async def get(h):
+        return (await client.get(ROOT + "/work", headers=h)).json()
+
+    people = (await get(admin_headers))["people"]
+    person = next(x for x in people if x["role"] == "MEMBER")
+    r = await client.post(
+        ROOT + "/work",
+        headers=officer_headers,
+        json={
+            "queue": "Membership",
+            "recipient": person["id"],
+            "subject": "Confirm application",
+            "due": str(today()),
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert not (await get(cashier_headers))["tasks"]
+    item = (await get(member_headers))["tasks"][0]
+    for h, status in [(admin_headers, 409), (member_headers, 200), (member_headers, 409)]:
+        r = await client.post(ROOT + "/work/" + item["id"], headers=h, json={"text": "Confirmed"})
+        assert r.status_code == status, r.text
+    assert (await get(admin_headers))["tasks"][0]["reply"] == "Confirmed"
+
+
+def test_predictions():
+    from decimal import Decimal
+
+    from app.services.outlook import baseline, challenger, stress
+
+    assert baseline([Decimal(i) for i in range(5)])["mae"] == "2.00"
+    assert challenger({k: str(k % 12) for k in range(24)})["seasonal_error"] == "0.00"
+    view = {"headroom": "-10", "exposures": ["20", "5"]}
+    assert stress(view, 100, 0)["middle"] == "15.00"
+    assert stress(view, 0, 0)["negative"] == 100
+    assert stress(view, 55, 0) == stress(view, 55, 0)
+
+
+def test_shadow_benchmark():
+    from decimal import Decimal
+
+    from app.services.shadow import evaluate
+
+    series = [Decimal(i % 12) for i in range(48)]
+    assert evaluate(series[:-1]) is None
+    assert evaluate(series) == evaluate(series)
+    assert Decimal(evaluate(series)) >= 0
+    assert evaluate([Decimal(0)] * 48) is None
+
+
+def test_inspection_uses_completed_work_only():
+    from datetime import date, datetime
+    from types import SimpleNamespace
+
+    from app.services.outlook import inspection
+
+    work = [
+        SimpleNamespace(completed_at=datetime(2025, 1, d), status="COMPLETED")
+        for d in (1, 6, 11, 23)
+    ]
+    assert inspection(work[:2], date(2025, 1, 11)) is None
+    assert inspection(work, date(2025, 1, 11)) == "2025-01-16"
+
+
+def test_subscription_month_end():
+    from app.services.trade import Register, schedule
+
+    item = {
+        "id": "sub",
+        "kind": "Subscription",
+        "effective": "2024-01-31",
+        "months": 3,
+        "amount": "5.00",
+        "description": "Service",
+    }
+    bill = {"kind": "Bill", "parent": "sub", "review": {"approve": True}}
+    rows = Register({}, {"sub": [bill]})
+    assert schedule(rows, item)["effective"] == "2024-02-29"
+    rows.tree["sub"].append(bill)
+    assert schedule(rows, item)["effective"] == "2024-03-31"

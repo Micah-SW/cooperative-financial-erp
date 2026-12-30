@@ -87,3 +87,21 @@ async def create_bank_account(
     )
     await db.commit()
     return BankAccountResponse.model_validate(account)
+
+
+@router.post("/imports/{line_id}/park")
+async def post_import(line_id: uuid.UUID,
+                      current_user: User=Depends(require_role(UserRole.ADMIN,UserRole.OFFICER,UserRole.TREASURER)),
+                      db: AsyncSession=Depends(get_db)):
+    row = await bank_service.post_import(db,line_id,current_user.id)
+    await db.commit()
+    return {"journal":row.journal_entry_id}
+
+
+@router.post("/imports/{line_id}/link/{source_id}")
+async def link_import(line_id: uuid.UUID,source_id: uuid.UUID,
+                      current_user: User=Depends(require_role(UserRole.ADMIN,UserRole.OFFICER,UserRole.TREASURER)),
+                      db: AsyncSession=Depends(get_db)):
+    row = await bank_service.link_import(db,line_id,source_id,current_user.id)
+    await db.commit()
+    return {"journal":row.journal_entry_id}

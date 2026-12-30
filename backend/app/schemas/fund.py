@@ -29,11 +29,14 @@ class FundResponse(BaseModel):
     fund_type: str
     description: str
     current_balance: Decimal
+    reconciled: bool | None = None
+    variance: Decimal | None = None
     is_active: bool
     created_at: datetime
 
 
 class FundTransferCreate(BaseModel):
+    request_id: uuid.UUID | None = None
     source_fund_id: uuid.UUID
     destination_fund_id: uuid.UUID
     amount: Decimal

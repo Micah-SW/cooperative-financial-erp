@@ -212,3 +212,51 @@
     padding-left: 12px;
   }
 }
+
+.login-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+  font-size: 14px;
+}
+.signin[data-stone='true'] section {
+  background:
+    linear-gradient(115deg, #fffdfac9, #fffcf7a6),
+    url(/carrara.webp) center/cover;
+}
+.dark .signin section {
+  background: #181616;
+  color: #fff5ea;
+  color-scheme: dark;
+}
+.dark .signin[data-stone='true'] section {
+  background:
+    linear-gradient(115deg, #161314b3, #100e0fa1),
+    url(/noir.webp) center/cover;
+}
+.dark .signin :is(p, details, footer, summary, .eyebrow) {
+  color: #ebc5ac;
+}
+.dark .signin p[role='alert'] {
+  color: #ffa599;
+}
+.dark .signin .credential {
+  background: #191717;
+  border-color: #73635a;
+  color: #e1c9b9;
+}
+.dark .signin .credential input {
+  color: #fff;
+}
+.dark .signin .credential input::placeholder {
+  color: #c5b6ac;
+}
+@media (max-width: 800px) {
+  .login-tools {
+    padding-top: 15px;
+  }
+  .dark .signin .locale {
+    color: #143b38;
+  }
+}

@@ -279,13 +279,16 @@ class ProjectMilestoneService:
             phase = await db.get(ProjectPhase, contract.phase_id, with_for_update=True, populate_existing=True)
             if phase.project_id != project.id or phase.spent + milestone.gross_amount > phase.budget:
                 raise ValidationError("Check the linked phase and its remaining budget.")
+        from app.services.controls import require_signoff, bind_signoff
+        approval = await require_signoff(db,approver_id,"Milestone",milestone.id,milestone.net_payable_amount,
+                              bank=bank_account_id,contract=contract.id,gross=milestone.gross_amount)
         fund = await self._fund(db, project.fund_id, bank_account_id, milestone.net_payable_amount)
 
         # Ensure account 2040 exists
         acc_stmt = select(Account).where(Account.code == "2040")
         acc_2040 = (await db.execute(acc_stmt)).scalar_one_or_none()
         if not acc_2040:
-            await ledger_service.initialize_chart_of_accounts(db, admin_user_id=approver_id)
+            await ledger_service.bootstrap_chart_of_accounts(db, admin_user_id=approver_id)
             acc_2040 = (await db.execute(acc_stmt)).scalar_one()
 
         acc_1050 = (await db.execute(select(Account).where(Account.code == "1050"))).scalar_one()
@@ -305,6 +308,7 @@ class ProjectMilestoneService:
                 account_id=acc_2040.id,
                 debit=Decimal("0.00"),
                 credit=milestone.retention_amount,
+                fund_id=fund.id,
                 project_id=contract.project_id,
                 description=f"Retention withheld ({contract.retention_pct}%) - {contract.contractor_name}",
             ),
@@ -327,18 +331,22 @@ class ProjectMilestoneService:
             idempotency_key=f"mlst-disb-{milestone.id}-{now.date().isoformat()}",
             lines=je_lines,
         )
-        await ledger_service.post_journal_entry(db, je_in, user_id=approver_id)
+        entry = await ledger_service.post_journal_entry(db, je_in, user_id=approver_id)
+        await bind_signoff(db,approver_id,approval,entry.id)
 
         # Create ContractorRetention escrow record
         if milestone.retention_amount:
             retention_id = uuid.uuid4()
-            release_due = date(now.year + 1, now.month, min(now.day, monthrange(now.year + 1, now.month)[1]))
+            from app.services.controls import rules
+            months = (await rules(db)).retention_months
+            year, month = divmod(now.year * 12 + now.month - 1 + months, 12)
+            release_due = date(year, month+1, min(now.day, monthrange(year, month+1)[1]))
             retention = ContractorRetention(
                 id=retention_id,
                 contract_id=contract.id,
                 milestone_id=milestone.id,
                 retention_amount=milestone.retention_amount,
-                defect_liability_period_months=12,
+                defect_liability_period_months=months,
                 release_due_date=release_due,
                 status="HELD",
                 notes=f"Retention withheld from milestone {milestone.milestone_number}",
@@ -405,6 +413,8 @@ class ProjectMilestoneService:
         if retention.release_due_date > datetime.now(UTC).date():
             raise ValidationError("Retention is still within its defect liability period.")
         project = await db.get(Project, retention.contract.project_id, with_for_update=True, populate_existing=True)
+        from app.services.controls import require_signoff, bind_signoff
+        approval = await require_signoff(db,approver_id,"Retention",retention.id,retention.retention_amount,bank=bank_account_id,contract=retention.contract_id)
         fund = await self._fund(db, project.fund_id, bank_account_id, retention.retention_amount)
         acc_2040 = (await db.execute(select(Account).where(Account.code == "2040"))).scalar_one()
         acc_1010 = (await db.execute(select(Account).where(Account.code == "1010"))).scalar_one()
@@ -422,6 +432,7 @@ class ProjectMilestoneService:
                     debit=retention.retention_amount,
                     credit=Decimal("0.00"),
                     project_id=retention.contract.project_id,
+                    fund_id=fund.id,
                     description=f"Retention liability released - {retention.contract.contractor_name}",
                 ),
                 JournalLineInput(
@@ -433,7 +444,8 @@ class ProjectMilestoneService:
                 ),
             ],
         )
-        await ledger_service.post_journal_entry(db, je_in, user_id=approver_id)
+        entry = await ledger_service.post_journal_entry(db, je_in, user_id=approver_id)
+        await bind_signoff(db,approver_id,approval,entry.id)
 
         fund.current_balance -= retention.retention_amount
         retention.status = "RELEASED"

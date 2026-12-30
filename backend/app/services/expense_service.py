@@ -131,6 +131,8 @@ class ExpenseService:
         if not expense:
             raise NotFoundError(f"Expense '{expense_id}' not found.")
 
+        from app.services.controls import finance_reviewer
+        await finance_reviewer(db,user_id)
         # Maker-Checker invariant: Creator cannot approve own expense
         if expense.created_by == user_id:
             raise AuthorizationError("Maker-Checker violation: Creator cannot approve own expense voucher.")
@@ -173,6 +175,8 @@ class ExpenseService:
         if expense.status != "APPROVED":
             raise InvalidStateTransitionError("Expense", expense.status, "DISBURSED")
 
+        from app.services.controls import require_signoff, bind_signoff
+        approval = await require_signoff(db,user_id,"Voucher",expense.id,expense.amount,bank=data.bank_account_id if data else None,reference=data.bank_reference if data else None,vendor=expense.vendor,fund=expense.fund_id,approver=expense.approved_by,posting=data.disbursement_date if data and data.disbursement_date else expense.expense_date)
         project = None
         if expense.project_id:
             project = await db.get(Project, expense.project_id, with_for_update=True, populate_existing=True)
@@ -237,6 +241,7 @@ class ExpenseService:
         expense.status = "DISBURSED"
         expense.disbursed_by = user_id
         expense.disbursed_at = datetime.now(UTC)
+        await bind_signoff(db,user_id,approval,entry.id)
         expense.journal_entry_id = entry.id
         if data and data.bank_account_id:
             expense.bank_account_id = data.bank_account_id

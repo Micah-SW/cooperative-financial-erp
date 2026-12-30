@@ -714,13 +714,21 @@ async def test_reconcile_share_capital_sync_prohibited_by_ubr15(
 
 
 @pytest.mark.asyncio
-async def test_reconcile_fund_and_project_fail_closed_in_m2(
-    db_session: AsyncSession, admin_user: User, seeded_accounts
-):
-    """Feature 14: Calling fund or project reconciliation in M2 must raise NotImplementedError."""
-    with pytest.raises(NotImplementedError, match="Fund projection reconciliation requires 'coop.funds'"):
-        await ledger_service.reconcile_fund_balances(db_session)
+async def test_fund_and_project_checks_are_read_only(db_session, seeded_accounts):
+    from app.core.exceptions import BusinessValidationError
+    for check in (ledger_service.reconcile_fund_balances, ledger_service.reconcile_project_balances):
+        assert all(row.is_reconciled for row in await check(db_session))
+        with pytest.raises(BusinessValidationError):
+            await check(db_session, sync=True)
 
-    with pytest.raises(NotImplementedError, match="Project projection reconciliation requires 'coop.projects'"):
-        await ledger_service.reconcile_project_balances(db_session)
 
+@pytest.mark.postgres
+@pytest.mark.asyncio
+async def test_close_blocks_direct_insert(pg_session):
+    from sqlalchemy.exc import DBAPIError
+    from app.models import Control
+    pg_session.add(Control(kind="close",key=str(uuid.uuid4()),through=date.today(),payload={}))
+    await pg_session.flush()
+    with pytest.raises(DBAPIError,match="Period closed"):
+        async with pg_session.begin_nested():
+            await _pg_journal(pg_session,"100")

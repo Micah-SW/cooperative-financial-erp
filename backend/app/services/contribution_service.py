@@ -74,6 +74,8 @@ class ContributionService:
         user_id: uuid.UUID,
         ip_address: str | None = None,
     ) -> Contribution:
+        from app.services.controls import check_open
+        await check_open(db,data.contribution_date)
         # 1. Member existence & active status check
         stmt = select(Member).where(Member.id == data.member_id)
         member = (await db.execute(stmt)).scalar_one_or_none()
@@ -140,6 +142,9 @@ class ContributionService:
         if contrib.status != ContributionStatus.RECORDED.value and contrib.status != ContributionStatus.RECORDED:
             raise InvalidStateTransitionError("Contribution", contrib.status, "VERIFIED")
 
+        from app.services.controls import rules
+        if contrib.created_by == user_id and (await rules(db)).strict:
+            raise BusinessValidationError("A different officer must verify this contribution.")
         funds = await _allocation_funds(db)
         # Automatic double-entry posting:
         # Dr 1010 Bank / Cash Control (total)
@@ -172,6 +177,9 @@ class ContributionService:
         contrib.verification_notes = notes
         contrib.journal_entry_id = entry.id
 
+        await db.flush()
+        from app.services.receipt_service import receipt_service
+        await receipt_service.generate_digital_receipt(db, contrib.id, user_id)
         # Update fund balances if funds exist
         for fund in funds:
             if fund.fund_type == "MEMBER_EQUITY":
@@ -216,13 +224,21 @@ class ContributionService:
                 portion = contrib.member_amount if fund.fund_type == "MEMBER_EQUITY" else contrib.operating_amount
                 if fund.current_balance < portion:
                     raise BusinessValidationError("Reconcile the affected fund before reversing this contribution.")
-            await ledger_service.reverse_journal_entry(
+            from app.models import BankStatementLine
+            from app.services.controls import require_signoff,bind_signoff
+            linked=await db.scalar(select(BankStatementLine.id).where(
+                (BankStatementLine.reconciled_journal_entry_id==contrib.journal_entry_id)|(BankStatementLine.journal_entry_id==contrib.journal_entry_id)))
+            if linked:
+                raise BusinessValidationError("A cleared statement needs a bank correction. Do not reverse its contribution separately.")
+            approval=await require_signoff(db,user_id,"Reversal",contrib.journal_entry_id,contrib.total_amount,reason=reason)
+            reversal=await ledger_service.reverse_journal_entry(
                 db,
-                entry_id=contrib.journal_entry_id,
+                original_entry_id=contrib.journal_entry_id,
                 reason=reason,
-                user_id=user_id,
+                reversed_by=user_id,
                 ip_address=ip_address,
             )
+            await bind_signoff(db,user_id,approval,reversal.id)
             # Revert fund balances if funds exist
             for fund in funds:
                 if fund.fund_type == "MEMBER_EQUITY":

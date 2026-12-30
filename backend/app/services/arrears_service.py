@@ -35,6 +35,9 @@ class ArrearsService:
         if fiscal_year < 2000 or fiscal_year > 2100:
             raise ValidationError("Fiscal year must be between 2000 and 2100.")
 
+        from app.services.controls import rules, lock
+        await lock(db,exclusive=True)
+        policy = await rules(db)
         created_schedules: list[ContributionSchedule] = []
         month_names = [
             "January", "February", "March", "April", "May", "June",
@@ -55,7 +58,7 @@ class ArrearsService:
             last_day = calendar.monthrange(fiscal_year, month_idx)[1]
             start_date = date(fiscal_year, month_idx, 1)
             end_date = date(fiscal_year, month_idx, last_day)
-            due_date = date(fiscal_year, month_idx, min(28, last_day))
+            due_date = date(fiscal_year, month_idx, min(policy.due_day, last_day))
 
             schedule = ContributionSchedule(
                 id=uuid.uuid4(),
@@ -65,10 +68,10 @@ class ArrearsService:
                 period_start_date=start_date,
                 period_end_date=end_date,
                 due_date=due_date,
-                grace_period_days=15,
-                equity_amount=Decimal("300.00"),
-                operating_amount=Decimal("50.00"),
-                total_amount=Decimal("350.00"),
+                grace_period_days=policy.grace_days,
+                equity_amount=policy.refundable,
+                operating_amount=policy.operating,
+                total_amount=policy.refundable + policy.operating,
                 is_active=True,
                 created_by=created_by,
                 created_at=datetime.now(UTC),
@@ -141,6 +144,7 @@ class ArrearsService:
             .where(
                 Contribution.member_id == member.id,
                 Contribution.status == "VERIFIED",
+                Contribution.contribution_date <= ref_date,
             )
             .order_by(Contribution.contribution_date.asc())
         )

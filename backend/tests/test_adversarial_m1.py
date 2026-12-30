@@ -333,8 +333,8 @@ async def test_adversarial_future_dated_config_isolation(
         config_value="5000.00",
         value_type=ConfigValueType.DECIMAL.value,
         description="Current share value",
-        effective_from=date(2026, 1, 1),
-        effective_to=date(2026, 11, 30),
+        effective_from=date.today()-timedelta(days=30),
+        effective_to=date.today()+timedelta(days=29),
         created_by=admin_user.id,
     )
     # 2. Future record: 2026-12-01 -> NULL @ 7500.00
@@ -344,7 +344,7 @@ async def test_adversarial_future_dated_config_isolation(
         config_value="7500.00",
         value_type=ConfigValueType.DECIMAL.value,
         description="Future share value",
-        effective_from=date(2026, 12, 1),
+        effective_from=date.today()+timedelta(days=30),
         effective_to=None,
         created_by=admin_user.id,
     )
@@ -361,12 +361,12 @@ async def test_adversarial_future_dated_config_isolation(
     )
 
     # Query as_of = 2026-11-15 (still in active window)
-    res_mid = await client.get("/api/v1/config/SHARE_VALUE?as_of=2026-11-15", headers=admin_headers)
+    res_mid = await client.get("/api/v1/config/SHARE_VALUE?as_of="+str(date.today()+timedelta(days=15)), headers=admin_headers)
     assert res_mid.status_code == 200
     assert res_mid.json()["config_value"] == "5000.00"
 
     # Query as_of = 2026-12-01 (effective date of new value)
-    res_future = await client.get("/api/v1/config/SHARE_VALUE?as_of=2026-12-01", headers=admin_headers)
+    res_future = await client.get("/api/v1/config/SHARE_VALUE?as_of="+str(date.today()+timedelta(days=30)), headers=admin_headers)
     assert res_future.status_code == 200
     assert res_future.json()["config_value"] == "7500.00"
 
@@ -391,7 +391,7 @@ async def test_adversarial_strictly_future_record_without_historical_record(
         config_value="100.00",
         value_type=ConfigValueType.DECIMAL.value,
         description="Pending key",
-        effective_from=date(2026, 12, 1),
+        effective_from=date.today()+timedelta(days=30),
         effective_to=None,
         created_by=admin_user.id,
     )

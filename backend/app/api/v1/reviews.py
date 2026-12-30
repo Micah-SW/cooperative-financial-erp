@@ -1,6 +1,9 @@
 """Work queues are derived from source status. Month-end sign-off never posts or locks journals."""
 import uuid
-from datetime import date
+from decimal import Decimal
+from datetime import date, timedelta
+from app.services.controls import today, rules, reconciliation, closed_through, lock
+from app.models import MemberKYC, Lease, MaintenanceWorkOrder, RentInvoice, ContractorRetention, Project
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -42,7 +45,12 @@ class Change(BaseModel):
 
 
 async def sources(db, period):
+    from app.services.trade import register, accepted, used
+    trade = await register(db)
     tasks = {f"close/{period}/{code}": (name, path) for code, (name, path) in CHECKS.items()}
+    for item in accepted(trade):
+        if item["kind"] in ("Bill","Invoice","Asset") and item["due"] < str(today()) and used(trade,item,["Settlement"]) < Decimal(item["amount"]):
+            tasks[f"trade/{item['id']}"] = (f"Overdue {item['kind']} · {item['reference']}", "/enterprise")
     for row in await db.scalars(select(Expense).where(Expense.status == "SUBMITTED")):
         tasks[f"expense/{row.id}"] = (f"Voucher · {row.vendor} · ETB {row.amount:,.2f}", "/expenses")
     for row in await db.scalars(select(ApprovalRequest).where(
@@ -50,13 +58,34 @@ async def sources(db, period):
     )):
         tasks[f"approval/{row.id}"] = (f"{row.entity_type} · {row.current_status} · ETB {row.amount:,.2f}", "/approvals")
     for row in await db.scalars(select(BankStatementLine).where(
-        BankStatementLine.status.in_(["SUSPENSE", "UNRECONCILED"])
+        BankStatementLine.status.in_(["SUSPENSE", "MATCHED", "UNRECONCILED"])
     )):
         tasks[f"bank/{row.id}"] = (f"Deposit · {row.bank_reference} · ETB {row.amount:,.2f}", "/bank-reconciliation")
     for row in await db.scalars(select(MemberSettlement).where(
         MemberSettlement.status.in_(["PENDING_APPROVAL", "APPROVED", "PARTIALLY_PAID"])
     )):
-        tasks[f"settlement/{row.id}"] = (f"Settlement · {row.status} · ETB {row.total_approved_amount:,.2f}", f"/members/{row.member_id}")
+        tasks[f"settlement/{row.id}"] = (f"Settlement · {row.status} · ETB {row.total_approved_amount:,.2f}", "/executive?tab=Settlements")
+    now = today()
+    horizon = now + timedelta(days=(await rules(db)).renewal_notice_days)
+    for kyc in await db.scalars(select(MemberKYC).where(MemberKYC.verification_status=="PENDING")):
+        tasks[f"identity/{kyc.id}"] = (f"Identity review · {kyc.created_at.date()} · {str(kyc.id)[:8]}", "/executive?tab=Members")
+    for invoice in await db.scalars(select(RentInvoice).where(RentInvoice.status.in_(["ISSUED","PARTIALLY_PAID","OVERDUE"]), RentInvoice.due_date<now)):
+        tasks[f"rent/{invoice.id}"] = (f"Overdue rent · {invoice.invoice_number} · ETB {invoice.rent_amount-invoice.paid_amount:,.2f}", "/leases")
+    for lease in await db.scalars(select(Lease).where(Lease.status=="ACTIVE",Lease.lease_end<=horizon)):
+        tasks[f"renew/{lease.id}"] = (f"Lease ends {lease.lease_end} · {lease.lease_number}", "/leases")
+    for work in await db.scalars(select(MaintenanceWorkOrder).where(MaintenanceWorkOrder.status=="REPORTED")):
+        tasks[f"repair/{work.id}"] = (f"Repair · {work.priority} · {work.title}", "/properties")
+    for held in await db.scalars(select(ContractorRetention).where(ContractorRetention.status=="HELD",ContractorRetention.release_due_date<=now)):
+        tasks[f"held/{held.id}"] = (f"Retention due {held.release_due_date} · ETB {held.retention_amount:,.2f}", "/projects")
+    for project in await db.scalars(select(Project).where(Project.spent>=Project.budget, Project.spent>0)):
+        tasks[f"budget/{project.id}"] = (f"Budget exhausted · {project.name}", "/projects")
+    funds, projects = await reconciliation(db)
+    for f in funds:
+        if not f.is_reconciled:
+            tasks[f"fund/{f.fund_id}"] = (f"Fund discrepancy · {f.fund_name} · ETB {f.variance:,.2f}", "/executive")
+    for p in projects:
+        if not p.is_reconciled:
+            tasks[f"cost/{p.project_id}"] = (f"Cost discrepancy · {p.project_name} · ETB {p.variance:,.2f}", "/executive")
     return tasks
 
 
@@ -86,6 +115,11 @@ async def inbox(period: str = Query(pattern=MONTH), user: User = Depends(require
 @router.put("")
 async def update(change: Change, period: str = Query(pattern=MONTH),
                  user: User = Depends(require_role(*EDIT)), db: AsyncSession = Depends(get_db)):
+    if change.key.startswith("close/"):
+        await lock(db)
+        cutoff = await closed_through(db)
+        if cutoff and period <= cutoff.strftime("%Y-%m"):
+            raise BusinessValidationError("This checklist has been sealed.")
     if change.key not in await sources(db, period):
         raise BusinessValidationError("Item is no longer pending. Refresh the queue.")
     if change.owner and change.owner not in await owners(db):

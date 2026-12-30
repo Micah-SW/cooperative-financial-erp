@@ -389,17 +389,17 @@ async def test_unidentified_inflow_suspense_parking(client: AsyncClient, bootstr
 
 
 @pytest.mark.m3
-async def test_restricted_fund_creation_and_transfers(client: AsyncClient, bootstrap_config, admin_headers):
+async def test_restricted_fund_creation_and_transfers(client: AsyncClient, bootstrap_config, rehearsal_funds, admin_headers):
     """Verify purpose-restricted fund creation and interfund transfer."""
     transfer_payload = {
-        "source_fund_id": str(uuid.uuid4()),
-        "destination_fund_id": str(uuid.uuid4()),
+        "source_fund_id": rehearsal_funds[0],
+        "destination_fund_id": rehearsal_funds[1],
         "amount": "25000.00",
         "description": "Operating surplus allocated to Mall Project fund",
         "transfer_date": "2026-04-20",
     }
     response = await client.post("/api/v1/funds/transfers", json=transfer_payload, headers=admin_headers)
-    assert response.status_code in (200, 201, 404)
+    assert response.status_code == 201, response.text
 
 
 @pytest.mark.m3
@@ -436,13 +436,13 @@ async def test_commercial_rental_income_union_funds(client: AsyncClient, bootstr
 
 
 @pytest.mark.m3
-async def test_expense_maker_checker_workflow(client: AsyncClient, bootstrap_config, admin_headers):
+async def test_expense_maker_checker_workflow(client: AsyncClient, bootstrap_config, rehearsal_funds, admin_headers):
     """
     Verify multi-stage maker-checker expense approvals:
     DRAFT -> SUBMITTED -> APPROVED -> DISBURSED (no self-approval)
     """
     expense_payload = {
-        "fund_id": str(uuid.uuid4()),
+        "fund_id": rehearsal_funds[2],
         "category": "MAINTENANCE",
         "amount": "12500.00",
         "expense_date": "2026-04-18",
@@ -450,7 +450,7 @@ async def test_expense_maker_checker_workflow(client: AsyncClient, bootstrap_con
         "description": "Commercial building roof waterproof maintenance",
     }
     response = await client.post("/api/v1/expenses", json=expense_payload, headers=admin_headers)
-    assert response.status_code in (200, 201, 404)
+    assert response.status_code == 201, response.text
 
 
 # =============================================================================

@@ -420,3 +420,20 @@ async def pg_client(pg_session: AsyncSession) -> AsyncGenerator[AsyncClient, Non
     app.dependency_overrides.update(original_overrides)
 
 
+
+
+@pytest.fixture
+async def rehearsal_funds(db_session, seeded_accounts, admin_user):
+    from datetime import date
+    from decimal import Decimal
+    from app.models import Fund, Project
+    rental, project, operating = [
+        Fund(name="SIM "+kind,description="Fixture",fund_type=kind,current_balance=Decimal(value),is_active=True)
+        for kind,value in [("RENTAL_INCOME","60000"),("PROJECT","2000000"),("OPERATING","10000")]]
+    db_session.add_all([rental, project, operating])
+    await db_session.flush()
+    build=Project(name="SIM Mall",budget=Decimal("75000000"),start_date=date(2025,6,1),fund_id=project.id,
+                  created_by=admin_user.id)
+    db_session.add(build)
+    await db_session.commit()
+    return [str(row.id) for row in [rental,project,operating,build]]

@@ -198,13 +198,15 @@ async def test_module2_contribution_scheduling_and_arrears_and_receipts(
         total_amount=Decimal("350.00"),
         bank_reference="CBE-TX-99001",
         period_label="January 2026",
-        status="VERIFIED",
-        verified_by=admin_user.id,
-        verified_at=datetime.now(UTC),
+        status="RECORDED",
         created_by=admin_user.id,
     )
     db_session.add(contrib)
     await db_session.commit()
+
+    verify = await client.post(f"/api/v1/contributions/{contrib.id}/verify",json={},headers=admin_headers)
+    assert verify.status_code==200,verify.text
+    assert verify.json()["journal_entry_id"] and verify.json()["receipt_number"]
 
     # Issue receipt: POST /receipts/contribution/{id}/generate
     resp = await client.post(f"/api/v1/receipts/contribution/{contrib.id}/generate", headers=admin_headers)
@@ -221,6 +223,13 @@ async def test_module2_contribution_scheduling_and_arrears_and_receipts(
     verify_res = resp.json()
     assert verify_res["is_valid"] is True
     assert verify_res["status"] == "VERIFIED"
+    receipt=rec["receipt_number"]
+    reversal=await client.post(f"/api/v1/contributions/{contrib.id}/reverse",headers=admin_headers,
+                               json={"reason":"SIM duplicate review"})
+    assert reversal.status_code==200,reversal.text
+    revoked=(await client.get(f"/api/v1/receipts/verify/{receipt}")).json()
+    assert not revoked["is_valid"] and revoked["status"]=="REVERSED"
+
 
 
 @pytest.mark.asyncio

@@ -23,6 +23,16 @@ A self-hosted workspace for cooperatives that manage member savings, rental inco
 
 [Dark marble overview](docs/assets/overview-dark.png) · [Treasury dashboard in dark mode](docs/assets/treasury.png) · [Mobile dashboard](docs/assets/phone.png) · [See the review inbox](docs/assets/approvals.png) · [Explore a lease on mobile](docs/assets/leases-mobile.png) · [View sign-in](docs/assets/login.png)
 
+## Enterprise desk
+
+[Rehearse a purchase and review the accounting map](docs/business/enterprise-desk.md). Officers and treasurers can test budgets, commitments, equipment, invoices and settlements. Daily observations and collection scenarios support planning. The guide describes the pilot limits and remaining release checks.
+
+## Executive review
+
+[Run a board meeting or rehearse a fictional cooperative](docs/business/executive-review.md). Review weekly and monthly snapshots, trace ledger amounts, assign exceptions, compare fund balances, approve policy changes and test cash scenarios. A separate treasurer action seals completed months. The optional strict policy requires independent authorization for sensitive operations.
+
+[Desktop board pack](docs/assets/executive-review.png) · [Mobile board pack](docs/assets/executive-phone.png)
+
 ## Reading the dashboard
 
 Use the palette button next to the theme control to switch between copper marble and classic emerald. This browser remembers your finish separately from light, dark or system mode.

@@ -23,6 +23,8 @@ router = APIRouter()
 @router.get("/summary")
 async def summary(db: AsyncSession = Depends(get_db)):
     """Verified lifetime deposits and current queue, independent of list paging."""
+    from app.services.controls import rules
+    policy=await rules(db)
     verified = Contribution.status == "VERIFIED"
     values = (await db.execute(select(
         func.sum(Contribution.total_amount).filter(verified),
@@ -30,7 +32,7 @@ async def summary(db: AsyncSession = Depends(get_db)):
         func.sum(Contribution.operating_amount).filter(verified),
         func.count().filter(Contribution.status == "RECORDED"),
     ))).one()
-    return {"totalInflow": f"{values[0] or 0:.2f}", "savingsPool": f"{values[1] or 0:.2f}",
+    return {"refundable":f"{policy.refundable:.2f}","operating":f"{policy.operating:.2f}","totalInflow": f"{values[0] or 0:.2f}", "savingsPool": f"{values[1] or 0:.2f}",
             "operatingDues": f"{values[2] or 0:.2f}", "pendingCount": values[3]}
 
 

@@ -9,7 +9,7 @@ import hashlib
 import json
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -17,11 +17,17 @@ from app.config import settings
 from app.core.audit import log_audit_event
 from app.core.exceptions import NotFoundException, ValidationError
 from app.models.contribution import Contribution
+from app.models import JournalEntry
 from app.schemas.capability_expansion import DigitalReceiptResponse, ReceiptVerifyResponse
 
 
 class ReceiptService:
     """Service for issuing and verifying cryptographic digital receipts."""
+
+    async def _posted(self,db,contrib):
+        if not contrib.journal_entry_id or not contrib.verified_by or not contrib.verified_at:
+            return False
+        return not await db.scalar(select(JournalEntry.id).where(JournalEntry.reversal_of_entry_id==contrib.journal_entry_id))
 
     def _compute_hash(
         self,
@@ -48,24 +54,19 @@ class ReceiptService:
         stmt = (
             select(Contribution)
             .options(selectinload(Contribution.member))
-            .where(Contribution.id == contribution_id)
+            .where(Contribution.id == contribution_id).with_for_update(of=Contribution).execution_options(populate_existing=True)
         )
         contrib = (await db.execute(stmt)).scalar_one_or_none()
         if not contrib:
             raise NotFoundException("Contribution record not found.")
 
-        if contrib.status != "VERIFIED":
-            raise ValidationError("Receipts can only be generated for VERIFIED contributions.")
+        if contrib.status != "VERIFIED" or not await self._posted(db,contrib):
+            raise ValidationError("Receipts require a verified and posted contribution without a reversal.")
 
         # Assign receipt number if not yet set
         if not contrib.receipt_number:
             date_prefix = contrib.contribution_date.strftime("%Y%m")
-            # Count existing receipts in the month to form sequence
-            count_stmt = select(func.count(Contribution.id)).where(
-                Contribution.receipt_number.like(f"REC-{date_prefix}-%")
-            )
-            seq_num = (await db.execute(count_stmt)).scalar_one() + 1
-            contrib.receipt_number = f"REC-{date_prefix}-{seq_num:05d}"
+            contrib.receipt_number = f"REC-{date_prefix}-{contrib.id.hex.upper()}"
 
         # Calculate authoritative cryptographic hash
         r_hash = self._compute_hash(
@@ -77,6 +78,9 @@ class ReceiptService:
             verified_by=str(contrib.verified_by) if contrib.verified_by else None,
             verified_at=contrib.verified_at.isoformat() if contrib.verified_at else None,
         )
+        if contrib.receipt_hash and contrib.receipt_hash != r_hash:
+            raise ValidationError("Receipt data differs from the original. Review before reissuing.")
+        first_issue = not contrib.receipt_hash
         contrib.receipt_hash = r_hash
 
         # Build QR code payload
@@ -95,7 +99,7 @@ class ReceiptService:
         contrib.qr_payload = json_payload
 
         await db.flush()
-        if user_id:
+        if first_issue and user_id:
             await log_audit_event(
                 db,
                 user_id=user_id,
@@ -148,7 +152,8 @@ class ReceiptService:
             verified_at=contrib.verified_at.isoformat() if contrib.verified_at else None,
         )
 
-        is_valid = recomputed == contrib.receipt_hash and contrib.status == "VERIFIED"
+        posted = await self._posted(db,contrib)
+        is_valid = posted and recomputed == contrib.receipt_hash and contrib.status == "VERIFIED"
 
         return ReceiptVerifyResponse(
             is_valid=is_valid,
@@ -159,7 +164,7 @@ class ReceiptService:
             contribution_date=contrib.contribution_date,
             bank_reference=contrib.bank_reference,
             verified_at=contrib.verified_at,
-            status="VERIFIED" if is_valid else "TAMPERED",
+            status="VERIFIED" if is_valid else ("REVERSED" if contrib.status == "DISPUTED" or not posted else "TAMPERED"),
         )
 
 

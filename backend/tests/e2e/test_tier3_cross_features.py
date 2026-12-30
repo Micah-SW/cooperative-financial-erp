@@ -101,7 +101,7 @@ async def test_combo_member_contribution_ledger_statement_audit(
 
 @pytest.mark.m3
 async def test_combo_rental_interfund_project_maker_checker(
-    client: AsyncClient, bootstrap_config, admin_headers, treasurer_headers
+    client: AsyncClient, bootstrap_config, rehearsal_funds, admin_headers, treasurer_headers
 ):
     """
     Cross-Feature Flow:
@@ -127,19 +127,19 @@ async def test_combo_rental_interfund_project_maker_checker(
 
     # Step 2: Interfund transfer to Mall Project
     transfer_payload = {
-        "source_fund_id": str(uuid.uuid4()),
-        "destination_fund_id": str(uuid.uuid4()),
+        "source_fund_id": rehearsal_funds[0],
+        "destination_fund_id": rehearsal_funds[1],
         "amount": "50000.00",
         "description": "Union rental surplus transferred to Mall Project Fund",
         "transfer_date": "2026-04-05",
     }
     t_res = await client.post("/api/v1/funds/transfers", json=transfer_payload, headers=admin_headers)
-    assert t_res.status_code in (200, 201, 404)
+    assert t_res.status_code == 201, t_res.text
 
     # Step 3: Expense Maker creates voucher
     expense_payload = {
-        "fund_id": str(uuid.uuid4()),
-        "project_id": str(uuid.uuid4()),
+        "fund_id": rehearsal_funds[1],
+        "project_id": rehearsal_funds[3],
         "category": "CONSTRUCTION",
         "amount": "35000.00",
         "expense_date": "2026-04-10",
@@ -147,7 +147,7 @@ async def test_combo_rental_interfund_project_maker_checker(
         "description": "500 bags Portland Cement for Mall 2nd floor slab",
     }
     exp_res = await client.post("/api/v1/expenses", json=expense_payload, headers=treasurer_headers)
-    assert exp_res.status_code in (200, 201, 404)
+    assert exp_res.status_code == 201, exp_res.text
 
 
 # =============================================================================
@@ -302,7 +302,7 @@ async def test_combo_symmetrical_reversal_equilibrium_restoration(
 
 @pytest.mark.m3
 async def test_combo_maker_checker_segregation_of_duties(
-    client: AsyncClient, bootstrap_config, admin_headers, treasurer_headers, viewer_headers
+    client: AsyncClient, bootstrap_config, rehearsal_funds, admin_headers, treasurer_headers, viewer_headers, cashier_headers
 ):
     """
     Cross-Feature Flow:
@@ -314,7 +314,7 @@ async def test_combo_maker_checker_segregation_of_duties(
     6. Cashier disburses payment -> status DISBURSED, balanced ledger entry posted
     """
     expense_payload = {
-        "fund_id": str(uuid.uuid4()),
+        "fund_id": rehearsal_funds[2],
         "category": "ADMINISTRATIVE",
         "amount": "4500.00",
         "expense_date": "2026-04-15",
@@ -322,4 +322,10 @@ async def test_combo_maker_checker_segregation_of_duties(
         "description": "Annual report printing and member booklet binding",
     }
     create_res = await client.post("/api/v1/expenses", json=expense_payload, headers=treasurer_headers)
-    assert create_res.status_code in (200, 201, 404)
+    assert create_res.status_code == 201, create_res.text
+    url="/api/v1/expenses/"+create_res.json()["id"]
+    for headers in (treasurer_headers,viewer_headers):
+        assert (await client.post(url+"/approve",headers=headers)).status_code==403
+    assert (await client.post(url+"/approve",headers=admin_headers)).status_code==200
+    payment=await client.post(url+"/disburse",headers=cashier_headers)
+    assert payment.status_code==200 and payment.json()["journal_entry_id"]

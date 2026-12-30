@@ -39,6 +39,8 @@ const FundsPage = lazy(() => import('./pages/FundsPage').then((m) => ({ default:
 const FundDetailPage = lazy(() =>
   import('./pages/FundDetailPage').then((m) => ({ default: m.FundDetailPage })),
 );
+const EnterprisePage = lazy(() => import('./pages/EnterprisePage'));
+const ExecutivePage = lazy(() => import('./pages/ExecutivePage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
@@ -285,6 +287,26 @@ export default function App() {
                           ]}
                         >
                           <FundDetailPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="enterprise"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={['ADMIN', 'OFFICER', 'AUDITOR', 'TREASURER','CASHIER','MEMBER','VIEWER']}
+                        >
+                          <EnterprisePage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="executive"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={['ADMIN', 'OFFICER', 'AUDITOR', 'TREASURER']}
+                        >
+                          <ExecutivePage />
                         </ProtectedRoute>
                       }
                     />

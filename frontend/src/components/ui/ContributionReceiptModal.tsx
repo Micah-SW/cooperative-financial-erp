@@ -19,6 +19,8 @@ export const ContributionReceiptModal: React.FC<ContributionReceiptModalProps> =
 }) => {
   if (!contribution) return null;
 
+  const final = contribution.status === 'VERIFIED' && contribution.journal_entry_id && contribution.receipt_number;
+  const label = final ? 'Verified contribution receipt' : ['DISPUTED','REVERSED'].includes(contribution.status) ? 'Cancelled · Reversed' : 'Provisional · Not a receipt';
   const handlePrint = () => {
     window.print();
   };
@@ -27,7 +29,7 @@ export const ContributionReceiptModal: React.FC<ContributionReceiptModalProps> =
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Official Contribution Receipt"
+      title={label}
       maxWidth="2xl"
       footer={
         <div className="flex items-center gap-3 print:hidden">
@@ -36,7 +38,7 @@ export const ContributionReceiptModal: React.FC<ContributionReceiptModalProps> =
           </Button>
           <Button variant="primary" onClick={handlePrint} className="gap-2">
             <Printer className="h-4 w-4" />
-            Print Receipt
+            {final ? 'Print receipt' : 'Print status'}
           </Button>
         </div>
       }
@@ -51,7 +53,7 @@ export const ContributionReceiptModal: React.FC<ContributionReceiptModalProps> =
             Ethiopian Women's Multipurpose Cooperative ERP
           </h3>
           <p className="text-xs text-gray-500 mt-1">
-            Official Acknowledgment Receipt — General Ledger Verified
+            {label}
           </p>
         </div>
 
@@ -59,8 +61,8 @@ export const ContributionReceiptModal: React.FC<ContributionReceiptModalProps> =
         <div className="grid grid-cols-2 gap-4 text-xs mb-6 bg-gray-50 p-3 rounded-lg border border-gray-100 print:bg-transparent">
           <div>
             <span className="font-semibold text-gray-500 block">Receipt Number:</span>
-            <span className="font-mono font-bold text-gray-900 text-sm">
-              {contribution.receipt_number || `REC-${contribution.id.substring(0, 8).toUpperCase()}`}
+            <span className="font-mono font-bold text-gray-900 text-sm break-all">
+              {contribution.receipt_number || 'Not issued'}
             </span>
           </div>
           <div className="text-right">

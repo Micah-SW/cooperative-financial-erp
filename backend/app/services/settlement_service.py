@@ -85,6 +85,12 @@ class SettlementService:
                 "Automatic payout calculation, loss-deduction, or penalty schedules are prohibited in software."
             )
 
+        from datetime import timedelta
+        from app.services.controls import rules, today
+        wait = (await rules(db)).settlement_wait_days
+        earliest = today() + timedelta(days=wait)
+        if wait and data.waiting_period_end_date and data.waiting_period_end_date < earliest:
+            raise BusinessValidationError(f"Policy requires waiting until {earliest}.")
         settlement = MemberSettlement(
             id=uuid.uuid4(),
             member_id=data.member_id,
@@ -92,7 +98,7 @@ class SettlementService:
             status=SettlementStatus.PENDING_APPROVAL.value,
             total_approved_amount=data.total_approved_amount,
             paid_amount=Decimal("0.00"),
-            waiting_period_end_date=data.waiting_period_end_date,
+            waiting_period_end_date=data.waiting_period_end_date or (earliest if wait else None),
             notes=data.notes,
             created_by=user_id,
         )
@@ -138,6 +144,8 @@ class SettlementService:
         if settlement.status not in (SettlementStatus.PENDING_APPROVAL.value, SettlementStatus.OPEN.value):
             raise InvalidStateTransitionError("MemberSettlement", settlement.status, SettlementStatus.APPROVED.value)
 
+        from app.services.controls import finance_reviewer
+        await finance_reviewer(db,user_id)
         # Maker-Checker Invariant: No self-approval
         if settlement.created_by == user_id:
             raise AuthorizationError(
@@ -208,7 +216,21 @@ class SettlementService:
         # Post balanced double-entry journal entry:
         # Dr: 2010 Member Refundable Control (tagged with member_id)
         # Cr: 1010 Bank / Cash Control
-        idempotency_key = f"settlement:{settlement.id}:disburse:{settlement.paid_amount + data.amount}"
+        import hashlib
+        from app.models import Fund, JournalEntry
+        reference = data.bank_reference.strip().upper()
+        if not reference:
+            raise BusinessValidationError("Bank reference is required.")
+        idempotency_key = "settlement:" + hashlib.sha256(reference.encode()).hexdigest()
+        if await db.scalar(select(JournalEntry.id).where(JournalEntry.idempotency_key == idempotency_key)):
+            raise BusinessValidationError("This settlement bank reference has already been used.")
+        from app.services.controls import require_signoff, bind_signoff
+        approval = await require_signoff(db,user_id,"Settlement",settlement.id,data.amount,bank=data.bank_account_id,reference=reference,posting=data.payment_date,member=settlement.member_id)
+        fund = await db.scalar(select(Fund).where(Fund.fund_type=="MEMBER_EQUITY", Fund.is_active.is_(True)).with_for_update())
+        if fund:
+            if fund.current_balance < data.amount:
+                raise BusinessValidationError("Member fund balance is insufficient.")
+            fund.current_balance -= data.amount
         lines = [
             JournalLineInput(
                 account_code="2010",
@@ -245,6 +267,7 @@ class SettlementService:
 
         old_paid = settlement.paid_amount
         settlement.paid_amount += data.amount
+        await bind_signoff(db,user_id,approval,journal_entry.id)
         settlement.journal_entry_id = journal_entry.id
         settlement.disbursed_by = user_id
         settlement.paid_at = datetime.now(UTC)

@@ -4,6 +4,9 @@
 
 | I need to… | Start here |
 | --- | --- |
+| Run trade approvals, inspect cash or test a collection scenario | [Enterprise desk](business/enterprise-desk.md) |
+| Run a board meeting, review rules or simulate a year | [Executive review and rehearsal](business/executive-review.md) |
+| Understand current capabilities, gaps and development priorities | [Product review and research plan](business/product-review.md) |
 | Evaluate the workflows and estimate the operating budget | [Owner’s guide](business/owners-guide.md) |
 | Plan a pilot, approve migration or decide whether to roll back | [Launch decision record](business/launch-checklist.md) |
 | Run a disposable rehearsal or install a local instance | [Setup and operations](operations/setup.md) |

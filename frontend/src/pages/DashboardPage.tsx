@@ -251,6 +251,7 @@ export function DashboardPage() {
             <p className="break-all">
               {entry.source_type} · {entry.source_id || entry.id}
             </p>
+            {!cashier && !viewer && <Link className="underline" to={'/executive?tab=Trace&entry='+entry.id}>Trace source and approvals ↗</Link>}
             <div className="overflow-x-auto">
               <table className="w-full text-right">
                 <thead>

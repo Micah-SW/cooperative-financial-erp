@@ -230,6 +230,8 @@ class LedgerService:
                 raise BusinessValidationError(
                     f"Account '{acc.code} - {acc.name}' on line {idx} is inactive and cannot accept postings."
                 )
+            if acc.code in {"1020", "1060", "1065", "2020", "4030", "5020", "5030"} and data.reference_type != "TRADE":
+                raise BusinessValidationError("Use the reviewed trade register for trade accounts.")
             resolved_line_accounts.append(acc)
 
         # 5. Policy Quarantine Checks
@@ -264,6 +266,11 @@ class LedgerService:
                     raise NotFoundError(f"Referenced Member '{line.member_id}' on line {idx} not found.")
 
         # 7. Construct JournalEntry and Lines
+        from app.services.controls import check_open, rules
+        from app.models import User
+        await check_open(db, data.entry_date)
+        if (await rules(db)).strict and (await db.get(User,user_id)).role=="ADMIN":
+            raise BusinessValidationError("Use a non-admin finance account for posting.")
         entry_id = uuid.uuid4()
         journal_entry = JournalEntry(
             id=entry_id,
@@ -388,6 +395,12 @@ class LedgerService:
 
         # 3. Construct Inverted Lines
         eff_idempotency_key = idempotency_key or f"reversal:{original.id}"
+        from app.services.controls import check_open, rules, today
+        from app.models import User
+        reversal_date = today() if original.source_type == "TRADE" else date.today()
+        await check_open(db, reversal_date)
+        if (await rules(db)).strict and (await db.get(User,reversed_by)).role=="ADMIN":
+            raise BusinessValidationError("Use a non-admin finance account for reversal.")
         reversal_id = uuid.uuid4()
         reversed_lines: list[JournalLine] = []
 
@@ -408,7 +421,7 @@ class LedgerService:
             reversed_lines.append(rev_line)
 
         canonical_reversal_data = {
-            "entry_date": date.today().isoformat(),
+            "entry_date": reversal_date.isoformat(),
             "reference_type": original.source_type,
             "reference_id": str(original.source_id) if original.source_id else None,
             "entry_type": "REVERSAL",
@@ -429,7 +442,7 @@ class LedgerService:
 
         reversal_entry = JournalEntry(
             id=reversal_id,
-            entry_date=date.today(),
+            entry_date=reversal_date,
             posted_at=datetime.now(UTC),
             source_type=original.source_type,
             source_id=original.source_id,
@@ -456,7 +469,7 @@ class LedgerService:
             new_values={
                 "reversal_entry_id": str(reversal_id),
                 "reason": reason,
-                "reversal_date": date.today().isoformat(),
+                "reversal_date": reversal_date.isoformat(),
             },
         )
 
@@ -763,38 +776,16 @@ class LedgerService:
         db: AsyncSession,
         sync: bool = False,
     ) -> list[FundReconciliationResponse]:
-        """
-        Reconcile purpose-restricted fund projections against general ledger balances.
+        from app.services.controls import reconciliation
+        if sync:
+            raise BusinessValidationError("Record an approved adjustment instead of overwriting a fund.")
+        return (await reconciliation(db))[0]
 
-        NOTE (Milestone 2 Boundary):
-            The 'coop.funds' projection table is scheduled for Milestone 3 (Feature 25).
-            In Milestone 2, this method raises NotImplementedError to prevent facade reporting.
-            For Milestone 2 projection reconciliation, use `reconcile_share_capital()`.
-        """
-        raise NotImplementedError(
-            "Fund projection reconciliation requires 'coop.funds' (Milestone 3). "
-            "Projection reconciliation for funds/projects requires Milestone 3 models (coop.funds, coop.projects). "
-            "Use reconcile_share_capital for M2."
-        )
-
-    async def reconcile_project_balances(
-        self,
-        db: AsyncSession,
-        sync: bool = False,
-    ) -> list[ProjectReconciliationResponse]:
-        """
-        Reconcile capital project expenditure projections against general ledger balances.
-
-        NOTE (Milestone 2 Boundary):
-            The 'coop.projects' projection table is scheduled for Milestone 3 (Feature 24).
-            In Milestone 2, this method raises NotImplementedError to prevent facade reporting.
-            For Milestone 2 projection reconciliation, use `reconcile_share_capital()`.
-        """
-        raise NotImplementedError(
-            "Project projection reconciliation requires 'coop.projects' (Milestone 3). "
-            "Projection reconciliation for funds/projects requires Milestone 3 models (coop.funds, coop.projects). "
-            "Use reconcile_share_capital for M2."
-        )
+    async def reconcile_project_balances(self, db: AsyncSession, sync: bool = False) -> list[ProjectReconciliationResponse]:
+        from app.services.controls import reconciliation
+        if sync:
+            raise BusinessValidationError("Record an approved adjustment instead of overwriting project costs.")
+        return (await reconciliation(db))[1]
 
     async def bootstrap_chart_of_accounts(
         self,

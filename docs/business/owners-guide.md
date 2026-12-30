@@ -39,7 +39,7 @@ Use the same reporting period for comparisons and record the date of every balan
 | Review backlog | Open assignments past their due dates | Reassign or escalate delayed decisions. |
 | Financial integrity | Trial balance, reconciled bank statements and supporting ledger entries | Investigate unexplained differences before signing. Balanced entries alone do not prove that every payment is correct. |
 
-Attach evidence to the month-end checklist and retain the signed pack privately. Completing the checklist does not prevent later postings. Agree how to handle late entries and reopen a review.
+Attach evidence to the month-end checklist and retain the signed pack privately. A separate treasurer must [seal the month](executive-review.md#seal-a-month) to prevent later postings. Correct errors in an open period.
 
 ## Ownership and cost
 

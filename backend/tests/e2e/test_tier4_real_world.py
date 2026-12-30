@@ -209,7 +209,7 @@ async def test_scenario_bank_statement_batch_reconciliation(
 
 @pytest.mark.m3
 async def test_scenario_mall_project_multi_phase_tracking(
-    client: AsyncClient, bootstrap_config, admin_headers, treasurer_headers
+    client: AsyncClient, bootstrap_config, rehearsal_funds, admin_headers, treasurer_headers
 ):
     """
     Real-World Scenario 4:
@@ -237,8 +237,8 @@ async def test_scenario_mall_project_multi_phase_tracking(
     ]
     for category, amount, desc in expense_items:
         exp_payload = {
-            "fund_id": str(uuid.uuid4()),
-            "project_id": str(uuid.uuid4()),
+            "fund_id": rehearsal_funds[1],
+            "project_id": rehearsal_funds[3],
             "category": category,
             "amount": amount,
             "expense_date": "2026-04-12",
@@ -246,7 +246,7 @@ async def test_scenario_mall_project_multi_phase_tracking(
             "description": desc,
         }
         res = await client.post("/api/v1/expenses", json=exp_payload, headers=treasurer_headers)
-        assert res.status_code in (200, 201, 404)
+        assert res.status_code == 201, res.text
 
 
 # =============================================================================

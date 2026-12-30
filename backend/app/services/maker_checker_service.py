@@ -216,6 +216,8 @@ class MakerCheckerService:
         """
         req = await self.get_request(db, request_id, lock=True)
 
+        from app.services.controls import finance_reviewer
+        await finance_reviewer(db,user.id)
         # 1. Strict self-approval prevention
         if user.id == req.created_by:
             raise AuthorizationError("Maker-Checker violation: Creator cannot approve own request.")

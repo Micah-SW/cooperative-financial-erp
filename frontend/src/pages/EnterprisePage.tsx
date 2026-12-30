@@ -1,0 +1,852 @@
+import { useState, useEffect, FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { apiGet, apiPost, getErrorMessage } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import './executive.css';
+
+type Row = {
+  kind: string;
+  id: string;
+  reference: string;
+  effective: string;
+  description: string;
+  amount: string;
+  reversed?: boolean;
+  remaining?: string;
+  due?: string;
+  parent?: string;
+  bank?: string;
+  months: number;
+  residual: string;
+  author: string;
+  review?: { approve: boolean; entry?: string; reason: string; reviewer: string };
+};
+type View = {
+  day: string;
+  cash: string;
+  headroom: string;
+  payable: string;
+  collectible: string;
+  committed: string;
+  history: Record<string, string>;
+  alerts: string[];
+  matches: string[];
+  next_net?: string;
+  tests: number;
+  mae?: string;
+  comparison?: Record<string, string>;
+};
+type Data = {
+  rows: Row[];
+  banks: { id: string; label: string }[];
+  agenda: Row[];
+  today: string;
+  view: View;
+  history: View[];
+  ops: Record<string, string>;
+  sites: {
+    units: {
+      site: string;
+      unit: string;
+      occupied: boolean;
+      rent: string;
+      area: string;
+      jobs: number;
+      open: number;
+      inspection?: string;
+    }[];
+    projects: { name: string; spent: string; budget: string; remaining: string; late: boolean }[];
+  };
+  work: {
+    people: { id: string; name: string; role: string }[];
+    tasks: {
+      id: string;
+      mine: boolean;
+      sender: string;
+      recipient_name: string;
+      subject: string;
+      queue: string;
+      due: string;
+      reply?: string;
+    }[];
+  };
+  drawer: Record<string, string>[];
+};
+const root = '/enterprise';
+const currency = (v?: string) =>
+  v == null
+    ? '—'
+    : Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const label = (s: string) => s.split('_').join(' ');
+const kinds = [
+  'Bill',
+  'Invoice',
+  'Asset',
+  'Settlement',
+  'Reversal',
+  'Commitment',
+  'Subscription',
+  'Budget',
+  'Branch',
+  'Department',
+  'Decision',
+  'Opening',
+];
+const links: Record<string, string[]> = {
+  Reversal: ['Bill', 'Asset', 'Invoice', 'Settlement'],
+  Settlement: ['Invoice', 'Bill', 'Asset'],
+  Bill: ['Commitment', 'Budget'],
+  Asset: ['Commitment', 'Budget'],
+  Budget: ['Branch', 'Department'],
+  Department: ['Branch'],
+  Commitment: ['Budget'],
+};
+const field = (name: string, type = 'text', title = name, value?: string) => (
+  <label>
+    {label(title)}
+    <input
+      name={name}
+      type={type}
+      required
+      min={type === 'number' ? 0 : undefined}
+      step={type === 'number' ? '0.01' : undefined}
+      defaultValue={value}
+    />
+  </label>
+);
+function Stats({ items }: { items: Record<string, string> }) {
+  return (
+    <div className="book-stats">
+      {Object.entries(items).map(([k, v]) => (
+        <article className="desk-panel" key={k}>
+          <small>{label(k)}</small>
+          <strong>{v}</strong>
+        </article>
+      ))}
+    </div>
+  );
+}
+function Lines({ items, empty }: { items: string[]; empty: string }) {
+  return (
+    <>
+      {items.length ? (
+        items.map((v, i) => (
+          <p className="book-item" key={i}>
+            {v}
+          </p>
+        ))
+      ) : (
+        <p>{empty}</p>
+      )}
+    </>
+  );
+}
+function Outlook({ v }: { v: View }) {
+  const points = Object.entries(v.history).slice(-12);
+  const max = Math.max(1, ...points.map(([, n]) => Math.abs(Number(n))));
+  return (
+    <>
+      <Stats
+        items={{
+          'Cash · ETB': currency(v.cash),
+          'Trade receivables': currency(v.collectible),
+          'Trade payables': currency(v.payable),
+          'Open commitments': currency(v.committed),
+        }}
+      />
+      <div className="book-note">
+        <strong>ETB {currency(v.headroom)}</strong> after recorded trade payables and commitments.
+        Excludes expected collections. Check restricted funds and other obligations before spending.
+      </div>
+      <div className="book-spread">
+        <section className="desk-panel">
+          <h2>Monthly cash movement</h2>
+          {points.length ? (
+            <div style={{ display: 'flex', gap: 5, height: 177 }}>
+              {points.map(([d, n]) => (
+                <details key={d} style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+                  <summary
+                    title={d + ' · ' + currency(n)}
+                    style={{ listStyle: 'none', height: 140, position: 'relative' }}
+                  >
+                    <span
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        top: '50%',
+                        borderTop: '1px solid var(--quiet)',
+                      }}
+                    />
+                    <span
+                      style={{
+                        position: 'absolute',
+                        left: '12%',
+                        right: '12%',
+                        borderRadius: 4,
+                        height: Math.max(1, (Math.abs(Number(n)) / max) * 66),
+                        ...(Number(n) >= 0
+                          ? { bottom: '50%', background: 'var(--jade)' }
+                          : { top: '50%', background: 'var(--copper)' }),
+                      }}
+                    />
+                  </summary>
+                  <small
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      right: 0,
+                      background: 'var(--surface)',
+                      zIndex: 1,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {currency(n)}
+                  </small>
+                  <span style={{ position: 'absolute', top: 145, fontSize: 11 }}>{d.slice(-2)}</span>
+                </details>
+              ))}
+            </div>
+          ) : (
+            <p>Waiting for complete months of ledger activity.</p>
+          )}
+          <p>
+            {points[0]?.[0]}{' '}
+            {points.length
+              ? 'through ' + points[points.length - 1][0] + ' · select a bar for its value'
+              : ''}
+          </p>
+          <p>
+            {v.next_net
+              ? 'Three-month average net movement · ETB ' + currency(v.next_net)
+              : 'Forecast needs three complete months after the opening month.'}
+          </p>
+          {v.tests > 0 && (
+            <p>
+              Mean absolute error · ETB {currency(v.mae)} across {v.tests} historical tests.
+            </p>
+          )}
+          {v.comparison && (
+            <p>
+              Last 12 tests · seasonal error {currency(v.comparison.seasonal_error)} vs recent average
+              error {currency(v.comparison.recent_error)}. Same month last year · ETB{' '}
+              {currency(v.comparison.seasonal_estimate)}
+              {v.comparison.neural_error && (
+                <>
+                  <br />
+                  Experimental neural model · ETB {currency(v.comparison.neural_error)} mean error on the
+                  same 12 months. Evaluation only.
+                </>
+              )}
+            </p>
+          )}
+        </section>
+        <section className="desk-panel">
+          <h2>Review signals · {v.alerts.length}</h2>
+          <Lines items={v.alerts} empty="No trade, voucher or drawer signals detected." />
+          <h2>Possible bank matches</h2>
+          <Lines
+            items={v.matches}
+            empty="No exact reference and balance matches in the latest 250 unmatched deposits."
+          />
+          <Link className="book-link" to="/bank-reconciliation">
+            Review bank evidence ↗
+          </Link>
+        </section>
+      </div>
+    </>
+  );
+}
+
+export default function EnterprisePage() {
+  const { user } = useAuth();
+  const role = user?.role || '';
+  const staff = ['ADMIN', 'OFFICER', 'AUDITOR', 'TREASURER'].includes(role);
+  const ops = ['ADMIN', 'AUDITOR'].includes(role);
+  const drawer = ['CASHIER', 'TREASURER', 'AUDITOR'].includes(role);
+  const tabs = [
+    ...(staff ? ['Outlook', 'Register', 'Scenarios', 'Sites', 'Replay'] : []),
+    ...(drawer ? ['Drawer'] : []),
+    'Assignments',
+    ...(ops ? ['Operations'] : []),
+  ];
+  const [tab, setTab] = useState(tabs[0]);
+  const [data, setData] = useState<Data>();
+  const [err, error] = useState('');
+  const [notice, say] = useState('');
+  const [busy, save] = useState(false);
+  const [version, reload] = useState(0);
+  const [kind, choose] = useState('Bill');
+  const [filter, search] = useState('');
+  const [past, replay] = useState(0);
+  const [scenario, result] = useState<Record<string, string>>();
+  const [draft, fill] = useState({ reference: '', amount: '' });
+  useEffect(() => {
+    const c = new AbortController();
+    const get = <T,>(path: string) => apiGet<T>(root + path, { signal: c.signal });
+    Promise.all([
+      staff ? get<Data>('') : undefined,
+      staff ? get<View>('/outlook') : undefined,
+      staff ? get<View[]>('/history') : [],
+      staff ? get<Data['sites']>('/sites') : undefined,
+      ops ? get<Data['ops']>('/operations') : {},
+      drawer ? get<Data['drawer']>('/drawer') : [],
+      get<Data['work']>('/work'),
+    ])
+      .then(([register, view, history, sites, ops, drawer, work]) => {
+        if (!c.signal.aborted) setData({ ...register, view, history, sites, ops, drawer, work } as Data);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) error(getErrorMessage(e));
+      });
+    return () => c.abort();
+  }, [version, role, staff, drawer, ops]);
+  async function post(path: string, body: unknown) {
+    save(true);
+    error('');
+    say('');
+    try {
+      if (path === '/stress') {
+        result(await apiPost<Record<string, string>>(root + path, body));
+        return;
+      }
+      await apiPost(root + path, body);
+      say('Recorded successfully.');
+      reload((x) => x + 1);
+      fill({ amount: '', reference: '' });
+      result(undefined);
+    } catch (e) {
+      error(getErrorMessage(e));
+    } finally {
+      save(false);
+    }
+  }
+  const form =
+    (path: string, extra: object = {}) =>
+    (e: FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      const values: Record<string, string> = {};
+      new FormData(e.currentTarget).forEach((v, k) => {
+        if (v) values[k] = String(v);
+      });
+      void post(path, { ...values, ...extra });
+    };
+  const button = (text: string) => (
+    <div className="book-tools">
+      <button disabled={busy} aria-pressed="true">
+        {text}
+      </button>
+    </div>
+  );
+  const parent = (r: Row) => data?.rows.find((x) => x.id === r.parent);
+  const send = ['ADMIN', 'OFFICER'].includes(role);
+  return (
+    <main className="board-book">
+      <header className="board-title">
+        <div>
+          <small>
+            {role} / {data?.today || 'WORKSPACE'}
+          </small>
+          <h1>Enterprise desk</h1>
+        </div>
+        <div className="book-tools">
+          <button
+            onClick={() => {
+              error('');
+              say('');
+              reload((x) => x + 1);
+              result(undefined);
+            }}
+          >
+            Refresh
+          </button>
+        </div>
+      </header>
+      <nav className="book-tools book-nav">
+        {tabs.map((t) => (
+          <button
+            key={t}
+            aria-pressed={tab === t}
+            onClick={() => {
+              setTab(t);
+              say('');
+              if (data) error('');
+            }}
+          >
+            {t}
+          </button>
+        ))}
+      </nav>
+      {err && (
+        <div className="book-note" role="alert">
+          {err}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="book-note">
+          {notice}
+        </div>
+      )}
+      {!data && !err && <p>Loading workspace…</p>}
+      {data && (
+        <>
+          {tab === 'Outlook' && <Outlook v={data.view} />}
+          {tab === 'Replay' && (
+            <>
+              <div className="book-tools">
+                <label>
+                  Daily observation{' '}
+                  <select value={past} onChange={(e) => replay(Number(e.target.value))}>
+                    {data.history.map((x, i) => (
+                      <option key={x.day} value={i}>
+                        {x.day}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {data.history[past] ? (
+                <Outlook v={data.history[past]} />
+              ) : (
+                <p>Waiting for the first daily archive.</p>
+              )}
+            </>
+          )}
+          {tab === 'Register' && (
+            <>
+              {role === 'OFFICER' && (
+                <section className="desk-panel">
+                  <h2>Submit for independent review</h2>
+                  <details>
+                    <summary>Read a pasted invoice</summary>
+                    <p>Local extraction only. Check the amount and reference against the original.</p>
+                    <textarea
+                      aria-label="Invoice text"
+                      style={{
+                        width: '100%',
+                        padding: 12,
+                        background: 'var(--surface)',
+                        color: 'var(--ink)',
+                      }}
+                      maxLength={20000}
+                      onChange={(e) => {
+                        const s = e.target.value;
+                        fill({
+                          reference:
+                            s.match(
+                              /(?:invoice|bill)\s*(?:no\.?|number|#)?\s*[:#]?\s*([\w./-]+)/i,
+                            )?.[1] || '',
+                          amount:
+                            s
+                              .match(
+                                /(?:^|\n)\s*(?:grand\s+)?total\s*:?\s*(?:ETB|Birr)?\s*([\d,.]+)/i,
+                              )?.[1]
+                              .split(',')
+                              .join('') || '',
+                        });
+                      }}
+                    />
+                  </details>
+                  <form onSubmit={form('', { kind })} key={version}>
+                    <div className="book-fields">
+                      <label>
+                        Record
+                        <select value={kind} onChange={(e) => choose(e.target.value)}>
+                          {kinds.map((k) => (
+                            <option key={k}>{k}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Reference
+                        <input
+                          required
+                          value={draft.reference}
+                          maxLength={60}
+                          onChange={(e) => fill({ ...draft, reference: e.target.value })}
+                        />
+                        <input type="hidden" name="reference" value={draft.reference} />
+                      </label>
+                      {field('description')}
+                      {field('effective', 'date', 'Effective', data.today)}
+                      {!['Branch', 'Department', 'Decision'].includes(kind) && (
+                        <label>
+                          Amount · ETB
+                          <input
+                            name="amount"
+                            required
+                            type="number"
+                            min=".01"
+                            step=".01"
+                            value={draft.amount}
+                            onChange={(e) => fill({ ...draft, amount: e.target.value })}
+                          />
+                        </label>
+                      )}
+                      {['Bill', 'Invoice', 'Asset', 'Budget', 'Decision'].includes(kind) &&
+                        field('due', 'date', 'Due or end date')}
+                      {links[kind] && (
+                        <label>
+                          Source
+                          <select
+                            name="parent"
+                            key={kind}
+                            required={['Settlement', 'Department', 'Reversal'].includes(kind)}
+                          >
+                            <option value="">Select source</option>
+                            {data.rows
+                              .filter(
+                                (x) => !x.reversed && x.review?.approve && links[kind].includes(x.kind),
+                              )
+                              .map((x) => (
+                                <option key={x.id} value={x.id}>
+                                  {x.reference} · {x.description} {x.remaining}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                      )}
+                      {['Opening', 'Settlement'].includes(kind) && (
+                        <label>
+                          Bank
+                          <select name="bank" required>
+                            <option value="">Select bank</option>
+                            {data.banks.map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {['Asset', 'Subscription'].includes(kind) &&
+                        field('months', 'number', 'Months', '12')}
+                      {kind === 'Asset' && field('residual', 'number', 'Residual value', '0')}
+                    </div>
+                    <p>
+                      Trade records are outside fund allocations. Subscriptions produce monthly bill
+                      drafts. Opening cash requires empty books.
+                    </p>
+                    {button('Submit')}
+                  </form>
+                </section>
+              )}
+              {data.agenda.length > 0 && (
+                <section className="desk-panel">
+                  <h2>Due for review</h2>
+                  {data.agenda.map((x) => (
+                    <div key={x.reference} className="book-tools">
+                      {x.effective} · {x.kind} · {x.description} · {currency(x.amount)}{' '}
+                      {role === 'OFFICER' && (
+                        <button disabled={busy} onClick={() => post('', { ...x, due: x.effective })}>
+                          Submit installment
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </section>
+              )}
+              <section className="desk-panel">
+                <div className="board-title">
+                  <h2>Control register · {data.rows.length}</h2>
+                  <input
+                    type="search"
+                    placeholder="Search records"
+                    aria-label="Search records"
+                    value={filter}
+                    onChange={(e) => search(e.target.value)}
+                  />
+                </div>
+                {!data.rows.length && (
+                  <p>No proposals yet. Officers can submit records for treasury review.</p>
+                )}
+                {data.rows
+                  .filter((x) =>
+                    [
+                      x.reference,
+                      x.kind,
+                      x.description,
+                      x.review ? (x.review.approve ? 'approved' : 'rejected') : 'pending',
+                    ]
+                      .join(' ')
+                      .toLowerCase()
+                      .includes(filter.toLowerCase()),
+                  )
+                  .map((x) => (
+                    <details key={x.id}>
+                      <summary>
+                        {x.reversed
+                          ? 'Reversed'
+                          : x.review
+                            ? x.review.approve
+                              ? 'Approved'
+                              : 'Rejected'
+                            : 'Pending'}{' '}
+                        · {x.kind} {x.reference} · {x.description} · ETB {currency(x.amount)}
+                      </summary>
+                      <p>
+                        {parent(x)?.reference} → {x.reference}{' '}
+                        {data.rows.filter((y) => y.parent === x.id).map((y) => ' → ' + y.reference)}{' '}
+                      </p>
+                      <p>
+                        Effective {x.effective} {x.due && ' · Due ' + x.due}{' '}
+                        {x.remaining && ' · Remaining ' + currency(x.remaining)}{' '}
+                        {x.bank &&
+                          ' · Bank ' + (data.banks.find((b) => b.id === x.bank)?.label || x.bank)}
+                      </p>
+                      {['Subscription', 'Asset'].includes(x.kind) && (
+                        <p>
+                          {x.months} months · Residual {currency(x.residual)}
+                        </p>
+                      )}
+                      <p>Submitted by {x.author}</p>
+                      {x.review ? (
+                        <>
+                          <p>
+                            {x.review.reason} · {x.review.reviewer}
+                          </p>
+                          {x.review.entry && (
+                            <Link
+                              className="book-link"
+                              to={'/executive?tab=Trace&entry=' + x.review.entry}
+                            >
+                              Trace journal ↗
+                            </Link>
+                          )}
+                        </>
+                      ) : (
+                        role === 'TREASURER' && (
+                          <form className="book-tools" onSubmit={form('/review/' + x.id)}>
+                            <input
+                              required
+                              name="reason"
+                              placeholder="Evidence and reason"
+                              minLength={3}
+                            />
+                            <select name="approve" required defaultValue="">
+                              <option value="">Decision</option>
+                              <option value="false">Reject</option>
+                              <option value="true">Approve and apply</option>
+                            </select>
+                            <button disabled={busy}>Record decision</button>
+                          </form>
+                        )
+                      )}
+                    </details>
+                  ))}
+              </section>
+            </>
+          )}
+
+          {tab === 'Scenarios' && (
+            <>
+              <section className="desk-panel">
+                <h2>Collection stress test</h2>
+                <p>
+                  Start with ETB {currency(data.view.headroom)} after commitments and payables. Each open
+                  trade invoice is independently collected in full or delayed. These 1,000 repeatable
+                  trials use your assumptions.
+                </p>
+                <form onSubmit={form('/stress')} onChange={() => result(undefined)}>
+                  <div className="book-fields">
+                    <label>
+                      Collection chance · %
+                      <input type="number" name="chance" required min={0} max={100} defaultValue={80} />
+                    </label>
+                    {field('extra', 'number', 'Additional spending · ETB', '0')}
+                  </div>
+                  {button('Run scenarios')}
+                </form>
+              </section>
+              {scenario && (
+                <Stats
+                  items={{
+                    '5th percentile': currency(scenario.low),
+                    'Median · ETB': currency(scenario.middle),
+                    '95th percentile': currency(scenario.high),
+                    'Below zero': scenario.negative + '%',
+                  }}
+                />
+              )}
+            </>
+          )}
+          {tab === 'Sites' && (
+            <>
+              <section className="desk-panel">
+                <h2>Unit directory</h2>
+                <p>
+                  Select a unit for rent and service history. Inspection dates use typical intervals
+                  between completed jobs across all categories.
+                </p>
+                <div className="book-fields">
+                  {data.sites.units.map((x, i) => (
+                    <details className="book-note" key={i}>
+                      <summary>
+                        {x.site} · {x.unit}
+                        <small>
+                          {x.occupied ? 'Occupied' : 'Vacant'} · {x.open} open jobs
+                        </small>
+                      </summary>
+                      ETB {currency(x.rent)} / month · {x.area} m²
+                      <p>
+                        {x.jobs} jobs · Suggested inspection {x.inspection || 'awaiting repeat history'}
+                      </p>
+                    </details>
+                  ))}
+                </div>
+                {!data.sites.units.length && <Link to="/properties">Open properties ↗</Link>}
+              </section>
+              <section className="desk-panel">
+                <h2>Construction budgets</h2>
+                {data.sites.projects.map((x, i) => (
+                  <div key={i} className="book-item">
+                    {x.name} {x.late ? ' · Past target date' : ''}
+                    <p>
+                      ETB {currency(x.spent)} of {currency(x.budget)} · {currency(x.remaining)} remaining
+                    </p>
+                    {Number(x.budget) > 0 && (
+                      <progress
+                        aria-label={x.name}
+                        style={{ width: '100%', accentColor: 'var(--jade)' }}
+                        max={Number(x.budget)}
+                        value={Number(x.spent)}
+                      />
+                    )}
+                  </div>
+                ))}
+                {!data.sites.projects.length && <Link to="/projects">Open projects ↗</Link>}
+              </section>
+            </>
+          )}
+          {tab === 'Operations' && (
+            <>
+              <Stats items={data.ops} />
+              <p>Latest record dates and data quality checks. MFA counts include all active accounts.</p>
+            </>
+          )}
+          {tab === 'Drawer' && (
+            <section className="desk-panel">
+              <h2>Daily cash count</h2>
+              <p>
+                Start with the opening float. Record each physical movement using a unique reference.
+                Count closes today’s drawer. Entries here do not post journals.
+              </p>
+              {role === 'CASHIER' && (
+                <form key={version} onSubmit={form('/drawer')}>
+                  <div className="book-fields">
+                    <label>
+                      Activity
+                      <select name="kind">
+                        {['Float', 'Received', 'Paid', 'Count'].map((k) => (
+                          <option key={k}>{k}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {field('reference')}
+                    {field('amount', 'number', 'Amount · ETB')}
+                  </div>
+                  {button('Record cash')}
+                </form>
+              )}
+              <div className="book-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      {['Day', 'Cashier', 'Type', 'Reference', 'Amount', 'Expected', 'Variance'].map(
+                        (k) => (
+                          <th key={k}>{k}</th>
+                        ),
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.drawer.map((x, i) => (
+                      <tr key={i}>
+                        <td>{x.day}</td>
+                        <td title={x.cashier}>{x.cashier.slice(0, 8)}</td>
+                        <td>{x.kind}</td>
+                        <td>{x.reference}</td>
+                        <td>{currency(x.amount)}</td>
+                        <td>{currency(x.expected)}</td>
+                        <td>{currency(x.variance)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+          {tab === 'Assignments' && (
+            <>
+              {send && (
+                <section className="desk-panel">
+                  <h2>Request an update</h2>
+                  <p>
+                    Use a brief task description. Avoid including personal or financial details.
+                    Administrators and officers can read replies.
+                  </p>
+                  <form onSubmit={form('/work')} key={version}>
+                    <div className="book-fields">
+                      <label>
+                        Queue
+                        <select name="queue">
+                          {[
+                            'Maintenance',
+                            'Lease',
+                            'Contract',
+                            'Membership',
+                            'Onboarding',
+                            'Audit follow-up',
+                            ...(role === 'ADMIN' ? ['Access review'] : []),
+                          ].map((v) => (
+                            <option key={v}>{v}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Recipient
+                        <select name="recipient" required>
+                          <option value="">Select account</option>
+                          {data.work.people.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.name} · {x.role}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {field('subject')}
+                      {field('due', 'date')}
+                    </div>
+                    {button('Assign')}
+                  </form>
+                </section>
+              )}
+              <section className="desk-panel">
+                <h2>Work requests</h2>
+                {!data.work.tasks.length && <p>No requests yet.</p>}
+                {data.work.tasks.map((x) => (
+                  <article className="book-item" key={x.id}>
+                    <small>
+                      {x.queue} · Due {x.due} · {x.sender} → {x.recipient_name}
+                    </small>
+                    <p>{x.subject}</p>
+                    {x.reply ? (
+                      <strong>{x.reply}</strong>
+                    ) : x.mine ? (
+                      <form onSubmit={form('/work/' + x.id)} className="book-tools">
+                        <input name="text" aria-label="Reply" required minLength={3} maxLength={400} />
+                        <button disabled={busy}>Send reply</button>
+                      </form>
+                    ) : (
+                      'Waiting for response'
+                    )}
+                  </article>
+                ))}
+              </section>
+            </>
+          )}
+        </>
+      )}
+    </main>
+  );
+}

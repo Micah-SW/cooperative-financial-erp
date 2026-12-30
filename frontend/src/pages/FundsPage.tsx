@@ -55,6 +55,7 @@ export const FundsPage: React.FC = () => {
   const [transferError, setTransferError] = useState<string | null>(null);
   const [transferSuccess, setTransferSuccess] = useState<string | null>(null);
   const [transferData, setTransferData] = useState<FundTransferCreate>({
+    request_id: crypto.randomUUID(),
     source_fund_id: '',
     destination_fund_id: '',
     amount: '',
@@ -89,11 +90,11 @@ export const FundsPage: React.FC = () => {
     setTransferSuccess(null);
     try {
       await fundsApi.transferFunds(transferData);
-      setTransferSuccess('Inter-fund allocation transfer successfully recorded and posted to GL.');
+      setTransferSuccess('Allocation recorded. Bank cash and the general ledger are unchanged.');
       setTimeout(() => {
         setIsTransferModalOpen(false);
         setTransferSuccess(null);
-        setTransferData((prev) => ({ ...prev, amount: '', description: '' }));
+        setTransferData((prev) => ({ ...prev,request_id:crypto.randomUUID(), amount: '', description: '' }));
       }, 1500);
       loadFunds();
     } catch (err: unknown) {
@@ -169,11 +170,9 @@ export const FundsPage: React.FC = () => {
       <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-3 text-xs text-emerald-950">
         <Lock className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
         <div>
-          <p className="font-bold text-sm text-emerald-900">Fund Segregation & Ring-Fencing Mandate:</p>
+          <p className="font-bold text-sm text-emerald-900">Before reallocating funds</p>
           <p className="mt-0.5 leading-relaxed">
-            Funds deposited for capital development (Mall Construction) or statutory emergency reserves
-            are protected from unapproved operational commingling. All transfers between restricted pools
-            require board-authorized justification and symmetrical General Ledger postings.
+            Confirm that the source permits this use and include the decision reference. A transfer changes the two fund balances and creates an audit record. It does not pay a supplier or move bank cash.
           </p>
         </div>
       </div>
@@ -312,7 +311,7 @@ export const FundsPage: React.FC = () => {
             <Button type="button" variant="outline" onClick={() => setIsTransferModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" isLoading={transferSubmitting}>
+            <Button type="submit" variant="primary" disabled={!!transferSuccess} isLoading={transferSubmitting}>
               Execute Transfer
             </Button>
           </div>

@@ -87,6 +87,8 @@ class MaintenanceService:
         if not wo:
             raise NotFoundException("Work order not found.")
 
+        from app.services.controls import finance_reviewer
+        await finance_reviewer(db,approver_id)
         if wo.created_by == approver_id:
             raise AuthorizationError("Maker-Checker violation: Creator cannot approve own work order.")
 
@@ -137,11 +139,21 @@ class MaintenanceService:
         if actual_cost > Decimal("0.00"):
             if not await db.scalar(select(BankAccount.id).where(BankAccount.id == bank_account_id, BankAccount.is_active.is_(True))):
                 raise ValidationError("Select an active bank account.")
+            from app.services.controls import require_signoff, bind_signoff
+            approval = await require_signoff(db,user_id,"Repair",wo.id,actual_cost,
+                                               bank=bank_account_id,contractor=wo.contractor_name)
+            from app.models import Fund
+            fund = await db.scalar(select(Fund).where(Fund.fund_type=="OPERATING", Fund.is_active.is_(True)).with_for_update())
+            if fund:
+                if fund.current_balance < actual_cost:
+                    raise ValidationError("Operating fund balance is insufficient.")
+                fund.current_balance -= actual_cost
             # Create expense voucher
             expense = Expense(
                 id=uuid.uuid4(),
                 voucher_number=f"EXP-WO-{wo.work_order_number}",
                 category="MAINTENANCE",
+                fund_id=fund.id if fund else None,
                 amount=actual_cost,
                 expense_date=now.date(),
                 vendor=wo.contractor_name or "Maintenance Contractor",
@@ -194,6 +206,7 @@ class MaintenanceService:
                 ],
             )
             je = await ledger_service.post_journal_entry(db, je_in, user_id=user_id)
+            await bind_signoff(db,user_id,approval,je.id)
             expense.journal_entry_id = je.id
             expense_id = expense.id
 
