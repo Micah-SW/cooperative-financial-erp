@@ -5,8 +5,8 @@ Entity: Share
 Schema: coop.shares
 Module: Member
 
-See: database_schema.md → coop.shares
-See: domain_model.md → Share
+See: docs/archive/specifications/database-schema.md → coop.shares
+See: docs/archive/specifications/domain-model.md → Share
 """
 
 import uuid

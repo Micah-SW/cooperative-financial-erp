@@ -2,7 +2,7 @@
 Audit Log and Checkpoint Pydantic Schemas.
 
 Module: Core
-See: domain_model.md → AuditLog
+See: docs/archive/specifications/domain-model.md → AuditLog
 """
 
 import uuid

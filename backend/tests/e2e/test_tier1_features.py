@@ -2,7 +2,7 @@
 Tier 1: Feature Coverage E2E Tests (Happy-Path Isolated Verification).
 
 Scope:
-- Verifies all cataloged features in PROJECT.md § Feature Inventory (Features 1-38)
+- Verifies all cataloged features in docs/archive/planning/project.md § Feature Inventory (Features 1-38)
 - Opaque-box interaction via HTTP REST API (/api/v1/*)
 - Strictly isolated: tests create their own data and do not depend on execution order
 - Tagged with @pytest.mark.tier1 and respective milestone markers

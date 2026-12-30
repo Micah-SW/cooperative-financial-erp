@@ -1,7 +1,9 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # REPOSITORY_STRUCTURE.md — Cooperative Financial Management ERP
 
-> **Document Status**: Structural Reference — Source of Truth  
-> **Last Updated**: 2026-09-05  
+> **Document Status**: Structural Reference — Source of Truth
+> **Last Updated**: 2026-09-05
 > **Total Files**: 135 | **Config/Implemented**: 12 | **Skeleton**: 123
 
 ---
@@ -343,7 +345,7 @@ All remaining files are structural skeletons with:
 
 ## Gemini Implementation Order
 
-Follow the phases in [ARCHITECTURE.md](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/ARCHITECTURE.md) → Section 8:
+Follow the phases in [ARCHITECTURE.md](../specifications/architecture.md) → Section 8:
 
 ### Phase 1 — Foundation
 ```
@@ -439,11 +441,11 @@ backend/app/api/v1/reports.py
 
 | Document | Location | Purpose |
 |---|---|---|
-| Architecture Blueprint | [`ARCHITECTURE.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/ARCHITECTURE.md) | System design, flows, decisions, risks |
-| Module Map | [`MODULE_MAP.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/MODULE_MAP.md) | Module specs, acceptance criteria |
-| Domain Model | [`docs/domain_model.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/domain_model.md) | Entity field specifications |
-| Database Schema | [`docs/database_schema.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/database_schema.md) | DDL, constraints, indexes |
-| API Contract | [`docs/api_contract.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/api_contract.md) | REST endpoint specifications |
-| Service Contracts | [`docs/service_contracts.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/service_contracts.md) | Method signatures, invariants |
-| Open Questions Register | [`docs/OPEN_QUESTIONS.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/OPEN_QUESTIONS.md) | Business rule classifications & open decisions register |
-| Implementation Plan | [`docs/implementation_plan.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/implementation_plan.md) | Phases, timeline, verification |
+| Architecture Blueprint | [`ARCHITECTURE.md`](../specifications/architecture.md) | System design, flows, decisions, risks |
+| Module Map | [`MODULE_MAP.md`](../specifications/module-map.md) | Module specs, acceptance criteria |
+| Domain Model | [`docs/domain_model.md`](../specifications/domain-model.md) | Entity field specifications |
+| Database Schema | [`docs/database_schema.md`](../specifications/database-schema.md) | DDL, constraints, indexes |
+| API Contract | [`docs/api_contract.md`](../specifications/api-contract.md) | REST endpoint specifications |
+| Service Contracts | [`docs/service_contracts.md`](../specifications/service-contracts.md) | Method signatures, invariants |
+| Open Questions Register | [`docs/OPEN_QUESTIONS.md`](../specifications/open-questions.md) | Business rule classifications & open decisions register |
+| Implementation Plan | [`docs/implementation_plan.md`](implementation-plan.md) | Phases, timeline, verification |

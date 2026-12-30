@@ -5,8 +5,8 @@ Entity: AuditLog
 Schema: coop.audit_log
 Module: Core
 
-See: database_schema.md → coop.audit_log
-See: domain_model.md → AuditLog
+See: docs/archive/specifications/database-schema.md → coop.audit_log
+See: docs/archive/specifications/domain-model.md → AuditLog
 
 Business Rules:
     - Audit logs are NEVER deleted or modified

@@ -9,8 +9,8 @@ Endpoints:
     PATCH  /{id}          — Update member partial (ADMIN only)
     POST   /{id}/exit     — Process member exit (ADMIN only)
 
-See: api_contract.md → Members
-See: service_contracts.md → MemberService
+See: docs/archive/specifications/api-contract.md → Members
+See: docs/archive/specifications/service-contracts.md → MemberService
 """
 
 import uuid

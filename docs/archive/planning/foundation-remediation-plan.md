@@ -1,3 +1,5 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Foundation Remediation Plan
 
 > **Status:** PROPOSED — for review and prioritization. This plan does not authorize code, migration, test, configuration, or production changes.
@@ -6,7 +8,7 @@
 >
 > **Repository baseline:** `main` at `a447a95`
 >
-> **Related decision:** [`docs/adr/0001-financial-accounting-model.md`](adr/0001-financial-accounting-model.md)
+> **Related decision:** [`docs/adr/0001-financial-accounting-model.md`](../../adr/0001-financial-accounting-model.md)
 >
 > **Purpose:** Close the foundation gaps that would otherwise make Chapter 05 unsafe to design, unsafe to implement, or unsafe to deploy.
 
@@ -730,4 +732,3 @@ was drafted on 2026-10-24. They are not the current release-verification
 results. All test counts, lint findings, and implementation gaps must
 be reassessed against the current repository before being used as
 acceptance evidence.
-

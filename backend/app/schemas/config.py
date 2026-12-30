@@ -2,7 +2,7 @@
 System Configuration Pydantic Schemas.
 
 Module: Core
-See: api_contract.md → System Configuration
+See: docs/archive/specifications/api-contract.md → System Configuration
 """
 
 import uuid

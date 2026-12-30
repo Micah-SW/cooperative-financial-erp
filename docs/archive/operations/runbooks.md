@@ -1,3 +1,5 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Ethiopian Women's Cooperative ERP — Production Operations Runbook (`RUNBOOKS.md`)
 
 This operational runbook provides standard operating procedures, architectural topology, configuration management, deployment guides, monitoring instructions, backup/recovery automation, and Maker-Checker governance for the Ethiopian Women's Cooperative ERP.
@@ -286,8 +288,8 @@ docker compose -f infrastructure/docker/docker-compose.prod.yml ps
 Expected output:
 ```
 NAME                 IMAGE                     COMMAND                  SERVICE   STATUS              PORTS
-coop_backend_prod    coop_erp-backend          "/app/docker-entrypo…"   backend   running (healthy)   
-coop_db_prod         postgres:16-alpine        "docker-entrypoint.s…"   db        running (healthy)   
+coop_backend_prod    coop_erp-backend          "/app/docker-entrypo…"   backend   running (healthy)
+coop_db_prod         postgres:16-alpine        "docker-entrypoint.s…"   db        running (healthy)
 coop_frontend_prod   coop_erp-frontend         "/docker-entrypoint.…"   frontend  running (healthy)   0.0.0.0:80->80/tcp
 ```
 
@@ -596,7 +598,5 @@ If any variance or tampering is detected, restoration fails closed with a non-ze
    ```
 
 ---
-*Document Version: 1.2.1 — Milestone 7 Operational Runbook*  
+*Document Version: 1.2.1 — Milestone 7 Operational Runbook*
 *Verified Against Codebase: 2026-11-03*
-
-

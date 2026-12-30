@@ -1,3 +1,5 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative ERP — Development Journey
 
 ## Chapter 01: The Blueprint

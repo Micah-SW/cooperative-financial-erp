@@ -2,7 +2,7 @@
 User Pydantic Schemas.
 
 Module: Core
-See: api_contract.md → Users
+See: docs/archive/specifications/api-contract.md → Users
 """
 
 import uuid

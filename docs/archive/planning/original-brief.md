@@ -1,16 +1,18 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Original User Request
 
 ## Initial Request — 2026-10-25T17:08:44Z
 
 Build a complete, cohesive, secure, tested, and production-ready modular monolith ERP for my mother's women's cooperative in Ethiopia (~150 members, ETB currency). Take the actual current repository from its present state to a reliable, verified, end-to-end production system covering membership, share capital, contributions, double-entry financial ledger, bank reconciliation, restricted funds/projects, property rental operations, expenses, reporting, and a polished modern frontend.
 
-Working directory: c:\Users\Cyberpunk\Documents\mom_company_erp
+Working directory:
 Integrity mode: development
 
 ## Requirements
 
 ### R1. Repository Audit, Baseline Verification & Foundation Stabilization
-- Conduct an empirical investigation of the actual codebase at `c:\Users\Cyberpunk\Documents\mom_company_erp`, verifying git status, database models, migrations, backend services, API routes, frontend components, configuration, and existing tests.
+- Conduct an empirical investigation of the actual codebase at ``, verifying git status, database models, migrations, backend services, API routes, frontend components, configuration, and existing tests.
 - Do not assume previous audit reports are accurate or that documentation reflects reality.
 - Establish a verified baseline of working vs broken workflows.
 - Fix foundational weaknesses: silent financial defaults, monetary precision (strictly fixed-point Decimal arithmetic, no floats), database constraints, foreign keys, migration rollbacks, and append-only immutability for ledgers and audit records.
@@ -94,7 +96,7 @@ Instructions:
 
 Build and finish the complete, cohesive, secure, tested, and production-ready modular monolith ERP for my mother's women's cooperative in Ethiopia (~150 members, ETB currency).
 
-Working directory: c:\Users\Cyberpunk\Documents\mom_company_erp
+Working directory:
 Integrity mode: development
 
 ## Context & Current Verified Baseline
@@ -199,7 +201,7 @@ The user has clarified the exact baseline and gate requirements:
 
 Transform the existing working Ethiopian Women's Cooperative ERP (v0.1.0) into a premium, secure, resilient, and extensible financial institution platform (~150 members, ETB currency), without breaking existing financial history or violating cooperative policy boundaries.
 
-Working directory: c:\Users\Cyberpunk\Documents\mom_company_erp
+Working directory:
 Integrity mode: development
 
 ## Requirements

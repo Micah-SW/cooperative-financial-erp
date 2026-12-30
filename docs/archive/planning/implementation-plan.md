@@ -1,7 +1,9 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — Master Implementation Plan
 
-> **Document Status**: Authoritative Roadmap & Milestone Gate Reference  
-> **Repository Checkpoint**: Chapter 02 — Repair the Foundations  
+> **Document Status**: Authoritative Roadmap & Milestone Gate Reference
+> **Repository Checkpoint**: Chapter 02 — Repair the Foundations
 
 ---
 

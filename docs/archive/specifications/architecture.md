@@ -1,8 +1,10 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # ARCHITECTURE.md — Cooperative Financial Management ERP
 
-> **Document Status**: Architectural Blueprint — Source of Truth  
-> **Last Updated**: 2026-09-05  
-> **Audience**: Implementing agent (Gemini), reviewers, future maintainers  
+> **Document Status**: Architectural Blueprint — Source of Truth
+> **Last Updated**: 2026-09-05
+> **Audience**: Implementing agent (Gemini), reviewers, future maintainers
 > **Rule**: Do not modify this document casually once implementation begins.
 
 ---
@@ -238,7 +240,7 @@ sequenceDiagram
     FE->>API: POST /api/v1/contributions
     API->>API: Validate JWT + role
     API->>CS: record_contribution(data, user_id)
-    
+
     Note over CS,DB: BEGIN TRANSACTION
     CS->>DB: INSERT contribution record
     CS->>TS: create_transaction(MEMBER_EQUITY, CREDIT, member_amount)
@@ -250,7 +252,7 @@ sequenceDiagram
     CS->>AS: log(CREATE, Contribution, ...)
     AS->>DB: INSERT audit_log
     Note over CS,DB: COMMIT
-    
+
     CS-->>API: ContributionResponse
     API-->>FE: 201 Created
     FE-->>User: Success confirmation
@@ -497,7 +499,7 @@ sequenceDiagram
     AUTH->>DB: SELECT user WHERE username = ?
     DB-->>AUTH: User record
     AUTH->>AUTH: Verify bcrypt hash
-    
+
     alt Valid credentials
         AUTH->>AUTH: Generate JWT (sub=user_id, role, exp)
         AUTH->>DB: UPDATE user.last_login
@@ -1048,7 +1050,7 @@ graph TB
 > 2. **UNRESOLVED BUSINESS DECISION**: Open legal, governance, financial, or accounting questions that the cooperative has NOT yet decided. Implementation MUST NOT treat proposed software behaviors as approved cooperative policy.
 > 3. **PROPOSED TECHNICAL SAFEGUARD**: Software safety mechanisms (e.g., state restrictions, separate tables, disabled flags) created to protect data while business decisions are pending.
 >
-> For full analysis and chapter-by-chapter blocking details, see: [`docs/OPEN_QUESTIONS.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/OPEN_QUESTIONS.md).
+> For full analysis and chapter-by-chapter blocking details, see: [`docs/OPEN_QUESTIONS.md`](open-questions.md).
 
 | ID | Rule | Classification | Cooperative Stance vs. Proposed Technical Safeguard |
 |---|---|---|---|

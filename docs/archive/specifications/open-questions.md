@@ -1,8 +1,10 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — Business Rule Classification & Open Questions Register
 
-> **Document Status**: Authoritative Classification Reference  
-> **Milestone**: Chapter 02 — Repair the Foundations  
-> **Purpose**: Distinguish Confirmed Cooperative Requirements from Unresolved Business Decisions and Proposed Technical Safeguards.  
+> **Document Status**: Authoritative Classification Reference
+> **Milestone**: Chapter 02 — Repair the Foundations
+> **Purpose**: Distinguish Confirmed Cooperative Requirements from Unresolved Business Decisions and Proposed Technical Safeguards.
 
 ---
 

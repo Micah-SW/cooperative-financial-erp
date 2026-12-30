@@ -1,7 +1,9 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — Service Contracts Specification
 
-> **Document Status**: Authoritative Business Logic & Service Contract Specification  
-> **Milestone**: Chapter 02 — Repair the Foundations  
+> **Document Status**: Authoritative Business Logic & Service Contract Specification
+> **Milestone**: Chapter 02 — Repair the Foundations
 
 ---
 

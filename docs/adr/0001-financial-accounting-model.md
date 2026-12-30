@@ -8,7 +8,7 @@
 >
 > **Scope:** Design decision for Chapter 05. This ADR does not authorize implementation, migrations, model changes, or production use.
 >
-> **Related documents:** [`docs/domain_model.md`](../domain_model.md), [`docs/database_schema.md`](../database_schema.md), [`docs/service_contracts.md`](../service_contracts.md), [`docs/implementation_plan.md`](../implementation_plan.md), [`docs/OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md), [`ARCHITECTURE.md`](../../ARCHITECTURE.md), and [`docs/foundation_remediation_plan.md`](../foundation_remediation_plan.md).
+> **Related documents:** [`docs/domain_model.md`](../archive/specifications/domain-model.md), [`docs/database_schema.md`](../archive/specifications/database-schema.md), [`docs/service_contracts.md`](../archive/specifications/service-contracts.md), [`docs/implementation_plan.md`](../archive/planning/implementation-plan.md), [`docs/OPEN_QUESTIONS.md`](../archive/specifications/open-questions.md), [`ARCHITECTURE.md`](../archive/specifications/architecture.md), and [`docs/foundation_remediation_plan.md`](../archive/planning/foundation-remediation-plan.md).
 
 
 > **Historical baseline note:** Sections 1–11 document the repository state,

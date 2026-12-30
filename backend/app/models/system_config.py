@@ -5,8 +5,8 @@ Entity: SystemConfig
 Schema: coop.system_config
 Module: Core
 
-See: database_schema.md → coop.system_config
-See: domain_model.md → SystemConfig
+See: docs/archive/specifications/database-schema.md → coop.system_config
+See: docs/archive/specifications/domain-model.md → SystemConfig
 
 Business Rules:
     - Effective-dated: each record has effective_from and effective_to

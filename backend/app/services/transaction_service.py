@@ -2,7 +2,7 @@
 Transaction Service (Internal).
 
 Module: Finance
-See: service_contracts.md → TransactionService
+See: docs/archive/specifications/service-contracts.md → TransactionService
 
 CRITICAL: This service is NOT directly exposed via API.
 It is used INTERNALLY by other services to create ledger entries.
@@ -49,7 +49,7 @@ class TransactionService:
         """
         Create immutable ledger entry + update fund balance.
         Does NOT commit. Caller controls transaction boundary.
-        TODO (Gemini): Implement per service_contracts.md
+        TODO (Gemini): Implement per docs/archive/specifications/service-contracts.md
         """
         pass
 

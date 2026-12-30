@@ -8,7 +8,7 @@ Endpoints:
     POST   /{id}/reject     — Reject withdrawal (ADMIN)
     POST   /{id}/mark-paid  — Mark as paid (ADMIN, TREASURER)
 
-See: api_contract.md → Withdrawals
+See: docs/archive/specifications/api-contract.md → Withdrawals
 Depends: WithdrawalService
 """
 

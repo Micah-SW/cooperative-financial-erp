@@ -1,9 +1,11 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Ethiopian Women's Cooperative Financial ERP (Phase 2)
 ## Master Session Checkpoint & Resumption Guide
 
-**Date & Checkpoint Timestamp:** 2026-11-04T04:14:00+03:00  
-**Current Git Baseline:** `f8025b2` + M7 Security/Audit + M8 Capability Expansion & Governance  
-**Overall Status:** **Milestone 7 (Workstream B) & Milestone 8 (Workstream C) 100% Certified Pass**  
+**Date & Checkpoint Timestamp:** 2026-11-04T04:14:00+03:00
+**Current Git Baseline:** `f8025b2` + M7 Security/Audit + M8 Capability Expansion & Governance
+**Overall Status:** **Milestone 7 (Workstream B) & Milestone 8 (Workstream C) 100% Certified Pass**
 **Immediate Next Target:** **Milestone 9 (Workstream A: Premium Institutional Fintech UX & Design System)**
 
 ---

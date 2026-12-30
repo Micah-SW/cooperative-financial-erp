@@ -1,10 +1,12 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # E2E Test Suite Infrastructure & Architecture Specification
 
-**Project**: Ethiopian Women's Cooperative ERP (~150 members, ETB currency)  
-**Document**: TEST_INFRA.md  
-**Author**: test_writer_e2e_1 (Specialist / QA)  
-**Status**: APPROVED & PUBLISHED  
-**Integrity Mode**: Development / Production Readiness  
+**Project**: Ethiopian Women's Cooperative ERP (~150 members, ETB currency)
+**Document**: TEST_INFRA.md
+**Author**: test_writer_e2e_1 (Specialist / QA)
+**Status**: APPROVED & PUBLISHED
+**Integrity Mode**: Development / Production Readiness
 
 ---
 
@@ -200,7 +202,7 @@ python backend/tests/e2e/run_e2e_tests.py --all --target-url http://localhost:80
 
 ### 5.2 Direct Pytest Execution
 ```powershell
-cd c:\Users\Cyberpunk\Documents\mom_company_erp\backend
+cd backend
 
 # Execute all E2E tests
 .\.venv\Scripts\python.exe -m pytest tests/e2e/ -v

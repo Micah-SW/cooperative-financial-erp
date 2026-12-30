@@ -2,7 +2,7 @@
 Member Service.
 
 Module: Member
-See: service_contracts.md → MemberService
+See: docs/archive/specifications/service-contracts.md → MemberService
 """
 
 import uuid

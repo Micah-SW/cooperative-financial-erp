@@ -1,8 +1,10 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # MODULE_MAP.md — Cooperative Financial Management ERP
 
-> **Document Status**: Module Definitions — Source of Truth  
-> **Last Updated**: 2026-09-05  
-> **Companion to**: [ARCHITECTURE.md](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/ARCHITECTURE.md)
+> **Document Status**: Module Definitions — Source of Truth
+> **Last Updated**: 2026-09-05
+> **Companion to**: [ARCHITECTURE.md](architecture.md)
 
 ---
 
@@ -200,7 +202,7 @@ stateDiagram-v2
     [*] --> ACTIVE : Member created
     ACTIVE --> EXITED : exit_member()
     EXITED --> [*] : Record retained permanently
-    
+
     note right of ACTIVE : Can contribute, withdraw
     note right of EXITED : Historical record only
 ```

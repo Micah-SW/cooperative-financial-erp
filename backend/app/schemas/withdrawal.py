@@ -2,7 +2,7 @@
 Withdrawal Pydantic Schemas.
 
 Module: Finance
-See: api_contract.md → Withdrawals
+See: docs/archive/specifications/api-contract.md → Withdrawals
 
 TODO (Gemini):
     - WithdrawalCreate: member_id (UUID), withdrawal_type (WithdrawalType),

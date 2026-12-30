@@ -1,2 +1,2 @@
 # Business logic services
-# See service_contracts.md for method signatures and invariants.
+# See docs/archive/specifications/service-contracts.md for method signatures and invariants.

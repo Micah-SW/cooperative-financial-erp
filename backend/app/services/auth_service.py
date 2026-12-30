@@ -2,7 +2,7 @@
 Authentication and User Account Service.
 
 Module: Core
-See: service_contracts.md → AuthService
+See: docs/archive/specifications/service-contracts.md → AuthService
 """
 
 import uuid

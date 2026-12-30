@@ -1,3 +1,5 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — Setup & Operations Guide
 
 This guide covers environment configuration, local development setup, database migrations, administrative bootstrapping, testing, and operational procedures for the Cooperative Financial Management ERP backend.

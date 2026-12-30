@@ -8,7 +8,7 @@ Endpoints:
     PATCH /{id}           — Update user (ADMIN only)
     POST  /{id}/deactivate — Deactivate user (ADMIN only)
 
-See: MODULE_MAP.md → Admin Module
+See: docs/archive/specifications/module-map.md → Admin Module
 """
 
 import uuid

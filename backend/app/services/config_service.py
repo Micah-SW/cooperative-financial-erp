@@ -2,7 +2,7 @@
 System Configuration Service.
 
 Module: Core
-See: service_contracts.md → ConfigService
+See: docs/archive/specifications/service-contracts.md → ConfigService
 """
 
 import uuid

@@ -1,3 +1,5 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — Implementation Status
 
 Last Updated: 2026-10-22

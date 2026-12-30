@@ -6,7 +6,7 @@ Endpoints:
     GET  /me              — Current user profile
     POST /change-password — Change password
 
-See: api_contract.md → Authentication
+See: docs/archive/specifications/api-contract.md → Authentication
 """
 
 from datetime import UTC, datetime

@@ -1,9 +1,11 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — Database Schema Specification
 
-> **Document Status**: Authoritative DDL Specification  
-> **Target Engine**: PostgreSQL 16+  
-> **Schema**: `coop`  
-> **Milestone**: Chapter 02 — Repair the Foundations  
+> **Document Status**: Authoritative DDL Specification
+> **Target Engine**: PostgreSQL 16+
+> **Schema**: `coop`
+> **Milestone**: Chapter 02 — Repair the Foundations
 
 ---
 

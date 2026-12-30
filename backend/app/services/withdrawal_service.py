@@ -2,7 +2,7 @@
 Withdrawal Service.
 
 Module: Finance
-See: service_contracts.md → WithdrawalService
+See: docs/archive/specifications/service-contracts.md → WithdrawalService
 """
 
 
@@ -37,6 +37,6 @@ class WithdrawalService:
     async def mark_paid(self, db, withdrawal_id, data, user_id):
         """
         APPROVED → PAID. Creates DEBIT transaction on MEMBER_EQUITY.
-        TODO (Gemini): Implement per service_contracts.md
+        TODO (Gemini): Implement per docs/archive/specifications/service-contracts.md
         """
         pass

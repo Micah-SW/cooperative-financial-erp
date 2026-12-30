@@ -7,7 +7,7 @@ Endpoints:
     GET    /{key}/history — Historical versions of a config key (ADMIN only)
     PUT    /{key}         — Update config value with effective dating (ADMIN only)
 
-See: api_contract.md → System Configuration
+See: docs/archive/specifications/api-contract.md → System Configuration
 """
 
 

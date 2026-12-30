@@ -1,11 +1,13 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # TEST_READY.md — E2E Test Suite Readiness & Coverage Matrix
 
-**Project**: Ethiopian Women's Cooperative ERP (~150 members, ETB currency)  
-**Document**: TEST_READY.md  
-**Author**: `test_writer_e2e_1` (Specialist / QA)  
-**Date**: 2026-10-25T17:50:00Z  
-**Status**: COMPLETE & PUBLISHED  
-**Test Suite Directory**: `backend/tests/e2e/`  
+**Project**: Ethiopian Women's Cooperative ERP (~150 members, ETB currency)
+**Document**: TEST_READY.md
+**Author**: `test_writer_e2e_1` (Specialist / QA)
+**Date**: 2026-10-25T17:50:00Z
+**Status**: COMPLETE & PUBLISHED
+**Test Suite Directory**: `backend/tests/e2e/`
 
 ---
 
@@ -55,7 +57,7 @@ The test suite can be run using either the dedicated standalone Python test runn
 ### 2.2 Using Pytest Directly
 
 ```powershell
-cd c:\Users\Cyberpunk\Documents\mom_company_erp\backend
+cd backend
 
 # Execute all E2E tests
 .\.venv\Scripts\python.exe -m pytest tests/e2e/ -v

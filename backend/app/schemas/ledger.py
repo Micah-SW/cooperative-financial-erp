@@ -3,7 +3,7 @@ Double-Entry Ledger Pydantic Schemas.
 
 Module: Finance / Ledger
 See: ADR-0001 (Option A: Balanced Journal)
-See: PROJECT.md (Interface Contracts #1)
+See: docs/archive/planning/project.md (Interface Contracts #1)
 """
 
 import hashlib

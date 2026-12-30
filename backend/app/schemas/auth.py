@@ -2,7 +2,7 @@
 Authentication Pydantic Schemas.
 
 Module: Core
-See: api_contract.md → Authentication
+See: docs/archive/specifications/api-contract.md → Authentication
 """
 
 

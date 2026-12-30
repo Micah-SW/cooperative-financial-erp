@@ -5,8 +5,8 @@ Entity: Transaction
 Schema: coop.transactions
 Module: Finance
 
-See: database_schema.md → coop.transactions
-See: domain_model.md → Transaction
+See: docs/archive/specifications/database-schema.md → coop.transactions
+See: docs/archive/specifications/domain-model.md → Transaction
 
 CRITICAL BUSINESS RULES:
     - Transactions are IMMUTABLE — NEVER updated or deleted

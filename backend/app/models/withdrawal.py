@@ -5,8 +5,8 @@ Entity: Withdrawal
 Schema: coop.withdrawals
 Module: Finance
 
-See: database_schema.md → coop.withdrawals
-See: domain_model.md → Withdrawal
+See: docs/archive/specifications/database-schema.md → coop.withdrawals
+See: docs/archive/specifications/domain-model.md → Withdrawal
 
 Business Rules:
     - Status flow: PENDING → APPROVED → PAID, or PENDING → REJECTED

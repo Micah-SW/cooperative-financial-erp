@@ -1,8 +1,10 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — API Contract Specification
 
-> **Document Status**: Authoritative REST API Contract  
-> **API Version**: `/api/v1`  
-> **Milestone**: Chapter 02 — Repair the Foundations  
+> **Document Status**: Authoritative REST API Contract
+> **API Version**: `/api/v1`
+> **Milestone**: Chapter 02 — Repair the Foundations
 
 ---
 

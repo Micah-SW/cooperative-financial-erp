@@ -2,7 +2,7 @@
 Transaction Pydantic Schemas.
 
 Module: Finance
-See: api_contract.md → Transactions
+See: docs/archive/specifications/api-contract.md → Transactions
 
 NOTE: Transactions are READ-ONLY via API. No create/update schemas.
 

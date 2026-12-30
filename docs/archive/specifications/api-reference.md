@@ -1,3 +1,5 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — API Reference (v1)
 
 This reference documents the foundational REST API endpoints implemented in **Chapter 03: Wake the Engine**.
@@ -7,7 +9,7 @@ Interactive documentation is also served directly by the backend:
 - **ReDoc**: `http://localhost:8000/redoc`
 - **OpenAPI Schema (JSON)**: `http://localhost:8000/openapi.json`
 
-For future business specifications (Members, Shares, Contributions, Funds, Properties, Projects), consult [api_contract.md](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/api_contract.md).
+For future business specifications (Members, Shares, Contributions, Funds, Properties, Projects), consult [api_contract.md](api-contract.md).
 
 ---
 

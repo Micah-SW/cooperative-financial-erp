@@ -1,8 +1,10 @@
+> **Historical document** — This snapshot may contain superseded policies, credentials for test fixtures or obsolete commands. Use the [current guides](../../README.md) for deployment and operation.
+
 # Cooperative Financial Management ERP — Domain Model Specification
 
-> **Document Status**: Authoritative Specification — Reconstructed from Repository Architecture  
-> **Milestone**: Chapter 02 — Repair the Foundations  
-> **Schema Scope**: `coop` PostgreSQL Schema  
+> **Document Status**: Authoritative Specification — Reconstructed from Repository Architecture
+> **Milestone**: Chapter 02 — Repair the Foundations
+> **Schema Scope**: `coop` PostgreSQL Schema
 
 ---
 
@@ -15,13 +17,13 @@ The Cooperative Financial Management ERP is designed to administer financial ope
 2. **Double-Entry Fund Tracking**: Every monetary movement creates paired or balanced credit/debit transaction records across dedicated cooperative funds.
 3. **Strict Separation of Member vs. Cooperative Assets**: Investment profits, rental earnings, and union operating assets belong exclusively to the cooperative entity and are never merged into individual member balances (UBR-3). Cooperative income supports normal union operating expenses, and the remaining rental-project income is intended for the mall project (UBR-18).
 4. **Effective Dating for Configuration**: Configurable thresholds (nominal share value, contribution amounts) are effective-dated to preserve historical accounting fidelity.
-5. **Business Rule Classification**: All domain specifications distinguish Confirmed Cooperative Requirements, Unresolved Business Decisions, and Proposed Technical Safeguards (see [`docs/OPEN_QUESTIONS.md`](file:///c:/Users/Cyberpunk/Documents/mom_company_erp/docs/OPEN_QUESTIONS.md)).
+5. **Business Rule Classification**: All domain specifications distinguish Confirmed Cooperative Requirements, Unresolved Business Decisions, and Proposed Technical Safeguards (see [`docs/OPEN_QUESTIONS.md`](open-questions.md)).
 
 ---
 
 ## 2. Canonical Enumerations
 
-All enumerations are defined in [`backend/app/core/enums.py`](file:///C:/Users/Cyberpunk/Documents/mom_company_erp/backend/app/core/enums.py) and serve as the single source of truth across backend models, Pydantic schemas, and frontend TypeScript definitions.
+All enumerations are defined in [`backend/app/core/enums.py`](../../../backend/app/core/enums.py) and serve as the single source of truth across backend models, Pydantic schemas, and frontend TypeScript definitions.
 
 | Enum | Values | Description |
 |---|---|---|

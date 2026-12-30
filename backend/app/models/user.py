@@ -5,8 +5,8 @@ Entity: User
 Schema: coop.users
 Module: Core
 
-See: database_schema.md → coop.users
-See: domain_model.md → User
+See: docs/archive/specifications/database-schema.md → coop.users
+See: docs/archive/specifications/domain-model.md → User
 """
 
 import uuid
