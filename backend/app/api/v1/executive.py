@@ -8,6 +8,7 @@ from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.reviews import READ, CHECKS
+from app.services.permissions import enforce
 from app.core.dependencies import get_db, require_role
 from app.core.enums import UserRole
 from app.models import (
@@ -139,6 +140,7 @@ async def close(
 ):
     check(end < today() and (end + timedelta(days=1)).day == 1, "Choose a completed month.")
     await lock(db, exclusive=True)
+    await enforce(db, user.id, "period.close")
     cutoff = await closed_through(db)
     start = end.replace(day=1)
     check(not cutoff or cutoff + timedelta(days=1) == start, "Close the next open month in order.")

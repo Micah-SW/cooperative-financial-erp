@@ -11,6 +11,8 @@ type Batch = {
   decision?: { approve: boolean; reason: string; entries: string[] };
 };
 type Data = {
+  permissions: { target: string; username: string; capability: string;
+    restriction?: {id: string; action: string; reason: string; restriction_reason?: string; changed: string} }[];
   requests: { id: string; username: string; request: Record<string, string> }[];
   review_access: boolean;
   batches: Batch[];
@@ -72,7 +74,7 @@ export default function Onboarding({
             ? r.assigned + ' new exceptions assigned.'
             : r.posted != null
               ? r.posted + ' records posted.'
-              : 'Saved for review.',
+              : path === 'permission' ? 'Access control updated.' : 'Saved for review.',
       );
       if (!dry) bump((i) => i + 1);
     } catch (e) {
@@ -128,6 +130,36 @@ export default function Onboarding({
               </article>
             ))}
           </section>
+          {data.permissions?.length > 0 && <section className="desk-panel">
+            <h2>Individual permissions</h2>
+            <p>Restrictions take effect immediately. Restoring access requires a request by an administrator and approval by another administrator or treasurer. Existing role limits still apply.</p>
+            {Array.from(new Set(data.permissions.map(x => x.username))).map(name => (
+              <details key={name} className="book-item">
+                <summary>{name} · {data.permissions.filter(p => p.username === name && p.restriction).length} restricted</summary>
+                {data.permissions.filter(p => p.username === name).map(p => {
+                  const r = p.restriction;
+                  const pending = r?.action === 'request';
+                  const action = pending ? 'restore' : r ? 'request' : 'restrict';
+                  return <article key={p.capability + r?.id}>
+                    <strong>{p.capability} · {pending ? 'Restoration pending' : r ? 'Restricted' : 'Available'}</strong>
+                    {r && <p>{r.changed} · {r.restriction_reason} {r.reason}</p>}
+                    {(role === 'ADMIN' || (role === 'TREASURER' && pending)) &&
+                      <form className="book-tools" onSubmit={e => {
+                        const f = fields(e);
+                        void send('permission', {...f, target:p.target, capability:p.capability, action:f.action || action, previous:r?.id});
+                      }}>
+                        <input required minLength={5} maxLength={240} name="reason" aria-label={'Reason for '+p.capability} placeholder="Reason or ticket"/>
+                        {pending && role === 'ADMIN' && <select aria-label="Decision" name="action">
+                          <option value="restore">Approve restoration</option>
+                          <option value="restrict">Keep restricted</option>
+                        </select>}
+                        <button disabled={busy}>{pending ? 'Confirm decision' : r ? 'Request restoration' : 'Restrict'}</button>
+                      </form>}
+                  </article>;
+                })}
+              </details>
+            ))}
+          </section>}
           <section className="desk-panel">
             <h2>Automatic exception ownership</h2>
             <p>

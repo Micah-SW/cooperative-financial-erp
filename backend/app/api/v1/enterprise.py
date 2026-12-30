@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.permissions import enforce
 from app.core.dependencies import get_db, require_role
 from app.core.enums import UserRole
 from app.models import Account, BankAccount, Control, User
@@ -231,6 +232,7 @@ async def state(db: AsyncSession = session, user: User = reader):
 @router.post("")
 async def propose(p: Proposal, db: AsyncSession = session, user: User = maker):
     await lock(db, exclusive=True)
+    await enforce(db, user.id, "trade.submit")
     rows = await register(db)
     ensure(
         not any(
@@ -250,6 +252,7 @@ async def propose(p: Proposal, db: AsyncSession = session, user: User = maker):
 @router.post("/review/{item}")
 async def review(item: UUID, d: Decision, db: AsyncSession = session, user: User = checker):
     await lock(db, exclusive=True)
+    await enforce(db, user.id, "trade.review")
     rows = await register(db)
     x = rows.get(str(item))
     ensure(
@@ -260,6 +263,7 @@ async def review(item: UUID, d: Decision, db: AsyncSession = session, user: User
     p = Proposal.model_validate({k: x[k] for k in Proposal.model_fields})
     receipt = dict(id=str(item), reviewer=str(user.id), **d.model_dump())
     if d.approve:
+        await enforce(db, x["author"], "trade.submit")
         await validate(db, p, rows)
         pair = pairs.get(p.kind)
         if p.kind == "Settlement":
@@ -364,6 +368,7 @@ async def review_cash(
     movement: UUID, body: DrawerReview, db: AsyncSession = session, user: User = checker
 ):
     await lock(db, exclusive=True)
+    await enforce(db, user.id, "cash.review")
     row = await db.get(Control, movement)
     ensure(
         row is not None and row.kind == "drawer" and row.author != user.id,
@@ -452,6 +457,7 @@ async def cash(
     c: Cash, db: AsyncSession = session, user: User = Depends(require_role(UserRole.CASHIER))
 ):
     await lock(db, exclusive=True)
+    await enforce(db, user.id, "cash.record")
     day = today()
     await check_open(db, day)
     ensure(c.kind not in ("Received", "Paid") or c.amount > 0, "Movement must be positive")

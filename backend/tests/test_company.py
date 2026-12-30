@@ -234,3 +234,45 @@ R2,{today()},Legacy bill,1010,0,20"""
     )
     assert res.status_code == 200 and res.json()["posted"] == 2, res.text
     assert (await send(reference="GL-02")).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_restrict_and_restore(
+    client, admin_headers, treasurer_headers, cashier_headers, auditor_headers, cashier_user
+):
+    base = "/api/v1/onboarding"
+
+    async def change(role, action, code):
+        view = (await client.get(base, headers=auditor_headers)).json()
+        permission = next(x for x in view["permissions"] if x["target"] == str(cashier_user.id))
+        previous = (permission["restriction"] or {}).get("id")
+        res = await client.post(
+            base + "/permission",
+            headers=role,
+            json={
+                "target": str(cashier_user.id),
+                "capability": "cash.record",
+                "reason": "Ticket 110",
+                "action": action,
+                "previous": previous,
+            },
+        )
+        assert res.status_code == code, res.text
+
+    async def cash(status):
+        r = await client.post(
+            "/api/v1/enterprise/drawer",
+            headers=cashier_headers,
+            json={"kind": "Float", "reference": "OP", "amount": "20"},
+        )
+        assert r.status_code == status, r.text
+
+    await change(treasurer_headers, "restrict", 403)
+    await change(admin_headers, "restrict", 200)
+    await cash(403)
+    await change(admin_headers, "request", 200)
+    await cash(403)
+    await change(admin_headers, "restore", 409)
+    await change(auditor_headers, "restore", 403)
+    await change(treasurer_headers, "restore", 200)
+    await cash(200)

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.enterprise import Decision, checker, ensure, maker, reader, session
 from app.api.v1.reviews import owners
+from app.services.permissions import CAPABILITIES, enforce, restrictions
 from app.core.dependencies import require_role
 from app.core.enums import UserRole
 from app.models import (
@@ -88,7 +89,25 @@ async def state(db: AsyncSession = session, user: User = reader):
             if reviewed > 30:
                 continue
         batches.append(dict(id=x.id, **x.payload, decision=decision))
+    permissions = []
+    if user.role in ("ADMIN", "TREASURER", "AUDITOR"):
+        disabled = await restrictions(db)
+        for person in await db.scalars(
+            select(User)
+            .where(User.is_active.is_(True), User.role.in_(list(CAPABILITIES)))
+            .order_by(User.username)
+        ):
+            for cap in CAPABILITIES[person.role]:
+                permissions.append(
+                    dict(
+                        target=str(person.id),
+                        username=person.username,
+                        capability=cap,
+                        restriction=disabled.get((str(person.id), cap)),
+                    )
+                )
     return {
+        "permissions": permissions,
         "owners": await owners(db),
         "categories": CATEGORIES,
         "routes": await routes(db),
@@ -213,6 +232,7 @@ async def validate(db, rows, bank, total):
 @router.post("/history")
 async def stage(p: Import, db: AsyncSession = session, user: User = maker):
     await lock(db, exclusive=True)
+    await enforce(db, user.id, "history.submit")
     rows = parse(p)
     if p.mode == "journal":
         await historical_journals(db, rows, p.bank, p.control_total)
@@ -241,6 +261,7 @@ async def stage(p: Import, db: AsyncSession = session, user: User = maker):
 @router.post("/history/{i}")
 async def sign(i: UUID, d: Decision, db: AsyncSession = session, user: User = checker):
     await lock(db, exclusive=True)
+    await enforce(db, user.id, "history.post")
     batch = await db.get(Control, i)
     key = "cutover/" + str(i)
     ensure(
@@ -253,6 +274,7 @@ async def sign(i: UUID, d: Decision, db: AsyncSession = session, user: User = ch
     entries = []
     if d.approve:
         x = batch.payload
+        await enforce(db, batch.author, "history.submit")
         officer = await db.get(User, batch.author)
         ensure(
             officer.is_active and officer.role == "OFFICER", "Originating officer no longer active"
@@ -481,3 +503,58 @@ async def structure(db: AsyncSession = session, user: User = reader):
             }
         )
     return {"units": units, "decisions": decisions}
+
+
+class Restriction(BaseModel):
+    target: UUID
+    capability: str
+    action: Literal["restrict", "request", "restore"]
+    reason: str = Field(min_length=5, max_length=240)
+    previous: UUID | None = None
+
+
+@router.post("/permission")
+async def permission(
+    p: Restriction,
+    db: AsyncSession = session,
+    user: User = Depends(require_role(UserRole.ADMIN, UserRole.TREASURER)),
+):
+    await lock(db, exclusive=True)
+    person = await db.get(User, p.target)
+    ensure(
+        person and person.is_active and p.capability in CAPABILITIES.get(person.role, []),
+        "Choose an action within the active role",
+    )
+    ensure(
+        person.id != user.id and len(p.reason.strip()) >= 5,
+        "Independent action and evidence required",
+    )
+    current = (await restrictions(db)).get((str(person.id), p.capability))
+    ensure(
+        (current["id"] if current else None) == (str(p.previous) if p.previous else None),
+        "Permission changed. Refresh first.",
+    )
+    if p.action == "restore":
+        ensure(
+            current and current["action"] == "request" and current["author"] != str(user.id),
+            "A separate reviewer must confirm restoration",
+        )
+        requester = await db.get(User, UUID(current["author"]))
+        ensure(
+            requester.is_active and requester.role == "ADMIN",
+            "Requesting administrator no longer active",
+        )
+    else:
+        if user.role != "ADMIN":
+            raise HTTPException(403, "An administrator must initiate changes")
+        ensure(p.action == "restrict" or current, "Action is already available")
+    payload = p.model_dump(mode="json")
+    if current:
+        payload["restriction_reason"] = (
+            current.get("restriction_reason", current["reason"])
+            if p.action == "request"
+            else current["reason"]
+        )
+    await record(db, "restriction", user.id, payload)
+    await db.commit()
+    return {"saved": True}
