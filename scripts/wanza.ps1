@@ -2,6 +2,8 @@
 param([switch]$Keep,[switch]$CheckBrowser)
 if ($Keep -and !$IsWindows) { throw 'Retained credentials require Windows DPAPI.' }
 $retained = $false
+$env:ERP_ALERT_URL = ''
+$env:ERP_ALERT_TOKEN = ''
 $ErrorActionPreference = 'Stop'
 $project = 'wanza' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $override = Join-Path ([IO.Path]::GetTempPath()) "$project.yml"

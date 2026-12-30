@@ -276,3 +276,43 @@ async def test_restrict_and_restore(
     await change(auditor_headers, "restore", 403)
     await change(treasurer_headers, "restore", 200)
     await cash(200)
+
+
+@pytest.mark.asyncio
+async def test_daily_delivery(db_session, monkeypatch):
+    from app.services import alerts
+    from app.services.controls import record, today
+    from sqlalchemy import select
+    from app.models import Control
+
+    calls = []
+
+    def sender(url, body, key):
+        calls.append((body, key))
+        return len(calls) > 1
+
+    with pytest.raises(ValueError):
+        alerts.send("http://invalid.example", {}, "test")
+    monkeypatch.setattr(alerts, "send", sender)
+    monkeypatch.delenv("ERP_ALERT_URL", raising=False)
+    report = {
+        "day": str(today()),
+        "checks": {"balance": "FAIL", "other": "PASS"},
+        "issues": {"variance": 2, "identity": 0},
+        "private": "excluded",
+    }
+    await record(db_session, "assurance", None, report, "assurance/test")
+    await alerts.deliver(db_session)
+    assert not calls
+    monkeypatch.setenv("ERP_ALERT_URL", "https://alerts.invalid")
+    for _ in range(3):
+        await alerts.deliver(db_session)
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert calls[0][0] == {
+        "day": str(today()),
+        "failed_checks": ["balance"],
+        "issue_counts": {"variance": 2},
+        "status": "attention",
+    }
+    for kind in ["alert_sent", "alert_failed"]:
+        assert await db_session.scalar(select(Control.id).where(Control.kind == kind))

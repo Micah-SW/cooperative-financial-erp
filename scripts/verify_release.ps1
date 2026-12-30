@@ -1,5 +1,7 @@
 #Requires -Version 7.2
 # Run in its own PowerShell process. All names, keys and data are disposable.
+$env:ERP_ALERT_URL = ''
+$env:ERP_ALERT_TOKEN = ''
 $ErrorActionPreference = 'Stop'
 $project = 'erptest' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $override = Join-Path ([IO.Path]::GetTempPath()) "$project.yml"

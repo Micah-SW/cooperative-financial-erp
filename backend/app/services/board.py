@@ -363,6 +363,9 @@ async def worker():
                 from app.services.workflows import assurance
                 await assurance(db)
                 await db.commit()
+                from app.services.alerts import deliver
+                await deliver(db)
+                await db.commit()
         except Exception:
             logging.getLogger(__name__).exception("Board archive job failed")
         await asyncio.sleep(900)

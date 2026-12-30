@@ -50,6 +50,8 @@ services:
       COOP_VAULT_MASTER_KEY: ${COOP_VAULT_MASTER_KEY:?Provide the existing vault key or a new one for an empty vault}
       ENVIRONMENT: production
       ERP_MODE: serve
+      ERP_ALERT_URL: ${ERP_ALERT_URL:-}
+      ERP_ALERT_TOKEN: ${ERP_ALERT_TOKEN:-}
       DEBUG: "false"
       CORS_ORIGINS: '["http://localhost:3000","http://localhost:80","http://localhost","http://127.0.0.1:3000","http://127.0.0.1:80"]'
     depends_on:

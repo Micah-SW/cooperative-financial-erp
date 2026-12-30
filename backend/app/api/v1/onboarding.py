@@ -315,17 +315,29 @@ async def sign(i: UUID, d: Decision, db: AsyncSession = session, user: User = ch
 async def diagnostics(
     db: AsyncSession = session, user: User = Depends(require_role(UserRole.ADMIN, UserRole.AUDITOR))
 ):
+    import os
     from app.models import AuditLog, JournalEntry
     from app.services.workflows import assurance
 
     result = await assurance(db)
     await db.commit()
     events = []
-    for kind in ("outlook", "board", "assurance", "routed", "cutover-decision", "close", "policy"):
+    for kind in (
+        "outlook",
+        "board",
+        "assurance",
+        "alert_sent",
+        "alert_failed",
+        "routed",
+        "cutover-decision",
+        "close",
+        "policy",
+    ):
         row = await latest(db, kind)
         events.append([kind, row.created_at.isoformat() if row else None])
     return {
         "assurance": result,
+        "alerts_enabled": bool(os.getenv("ERP_ALERT_URL")),
         "events": events,
         "database": db.get_bind().dialect.name,
         "journals": await db.scalar(select(func.count(JournalEntry.id))),

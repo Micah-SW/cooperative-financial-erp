@@ -193,6 +193,7 @@ export function Organization({ role }: { role: string }) {
   );
 }
 type Health = {
+  alerts_enabled: boolean;
   database: string;
   journals: number;
   audit: number;
@@ -220,6 +221,7 @@ export function Operations() {
           </section>
           <section className="desk-panel">
             <h2>Service activity</h2>
+            <p>Daily HTTPS delivery · {data.alerts_enabled ? "Configured" : "Disabled"}</p>
             <p>
               {data.database} · {data.journals} journals · {data.audit} audit events
             </p>
