@@ -36,7 +36,7 @@ jobs:
       - run: python -m pip install ".[dev]"
       - name: Run core regression tests
         run: >-
-          python -m pytest -q --tb=short
+          python -m pytest -q --tb=short -m "not postgres"
           tests/test_auth tests/test_members tests/test_application.py
           tests/test_ledger.py tests/test_ledger_verification.py tests/test_audit.py
           tests/test_audit_hash_chain.py tests/test_income_period.py tests/test_migration.py

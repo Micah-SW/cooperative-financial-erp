@@ -50,7 +50,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql+asyncpg://ci:disposable@127.0.0.1:${{ job.services.postgres.ports[5432] }}/coop_ci_test
         run: |
-          python -m pytest -q -rs --tb=short tests/integration --junitxml=integration.xml
+          python -m pytest -q -rs --tb=short tests/integration tests/test_ledger.py -m postgres --junitxml=integration.xml
           python - <<'PY'
           import xml.etree.ElementTree as ET
           report = ET.parse("integration.xml")
