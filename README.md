@@ -1,12 +1,24 @@
 # Ethiopian Women’s Cooperative ERP
 
-A self-hosted workspace for cooperatives that manage member savings, rental income and capital projects in Ethiopian birr. Staff can follow a payment from the bank statement to a member record, see who needs to approve an expense and bring the supporting documents to a board meeting.
+A self-hosted ERP for Ethiopian cooperatives that collect member savings, rent commercial property and oversee construction. Follow a deposit from the bank statement to a member receipt, check what cash remains after commitments and bring the underlying entries to a board meeting. Accounts are kept in Ethiopian birr (ETB).
 
-**Release status · Staging candidate** &nbsp; · &nbsp; [Owner’s guide](docs/business/owners-guide.md) &nbsp; · &nbsp; [Launch checklist](docs/business/launch-checklist.md) &nbsp; · &nbsp; [Installation](docs/operations/setup.md) &nbsp; · &nbsp; [All documentation](docs/README.md)
+**Staging candidate** · [Owner’s guide](docs/business/owners-guide.md) · [Try the demo](#run-the-rehearsal) · [Launch checklist](docs/business/launch-checklist.md) · [Installation](docs/operations/setup.md) · [Documentation](docs/README.md)
 
-![Staff dashboard showing income, fund balances, pending decisions and recent entries](docs/assets/overview.png)
+## Copper marble gallery
 
-*Example workspace with synthetic data. The red trial balance warning illustrates an exception for staff to investigate.*
+| White marble | Charcoal marble |
+| --- | --- |
+| [![Light dashboard with copper veining, income trends and current funds](docs/assets/overview.png)](docs/assets/overview.png) | [![Dark dashboard with copper accents, ledger totals and review tasks](docs/assets/overview-dark.png)](docs/assets/overview-dark.png) |
+
+Select either screenshot to inspect it at full size. These training screens use fictional data and deliberately show a trial balance warning. The Wanza rehearsal below uses a separate, balanced ledger.
+
+Use the palette button beside the theme control to choose **Copper marble** or **Classic emerald**. The browser remembers that choice separately from light, dark or system mode.
+
+| Treasury on a phone | Board review on a phone |
+| --- | --- |
+| <a href="docs/assets/phone.png"><img src="docs/assets/phone.png" width="245" alt="Mobile treasury dashboard in charcoal marble"></a> | <a href="docs/assets/executive-phone.png"><img src="docs/assets/executive-phone.png" width="245" alt="Mobile executive review and board reporting"></a> |
+
+[Sign-in](docs/assets/login.png) · [Treasury](docs/assets/treasury.png) · [Review inbox](docs/assets/approvals.png) · [Mobile leases](docs/assets/leases-mobile.png) · [Desktop board pack](docs/assets/executive-review.png)
 
 ## What a manager can review
 
@@ -21,11 +33,26 @@ A self-hosted workspace for cooperatives that manage member savings, rental inco
 | What did the board decide? | Governance and vault | Record meetings and votes, manage supporting documents and publish approved records. |
 | Can a figure be explained? | Reports and audit trail | Review period activity, journal entries and recorded actions. |
 
-[Dark marble overview](docs/assets/overview-dark.png) · [Treasury dashboard in dark mode](docs/assets/treasury.png) · [Mobile dashboard](docs/assets/phone.png) · [See the review inbox](docs/assets/approvals.png) · [Explore a lease on mobile](docs/assets/leases-mobile.png) · [View sign-in](docs/assets/login.png)
+## A working example with two years of records
+
+[Wanza Cooperative](docs/business/wanza-rehearsal.md) is a fictional Addis Ababa cooperative with 48 members, 10 active leases and an annex project. Its 24 monthly reports cover 1,090 member payments, 62 missed installments, 238 rental payments and 95 expense vouchers.
+
+| Property and maintenance | 13-week cash plan |
+| --- | --- |
+| [![Wanza floor plan with selectable shop units across two floors](docs/assets/wanza-floor.png)](docs/assets/wanza-floor.png) | [![Weekly cash projection with incoming collections and outgoing payments](docs/assets/wanza-liquidity.png)](docs/assets/wanza-liquidity.png) |
+| Select one of 12 units and review its lease and maintenance work. | Change collection assumptions to see when cash could run short. |
+
+**Can Wanza afford another repair?** Start with ETB 4,136,832 in closing cash. Deduct ETB 93,500 in trade payables and ETB 57,500 in open purchase commitments. That leaves **ETB 3,985,832** before other obligations and fund restrictions. The treasurer still needs to check the facilities budget and the timing of collections.
+
+1. **Officer** — [Propose a purchase](docs/business/enterprise-desk.md) against a budget and attach evidence.
+2. **Treasurer** — Review the proposal, check cash requirements and follow the approved invoice through settlement.
+3. **Auditor** — [Trace the posting](docs/business/executive-review.md) to the decision and supporting records, then download the period’s audit pack.
+
+Historical approvals are simulated. The rehearsal demonstrates how the records fit together. It cannot establish that real reviewers performed those checks.
 
 ## Enterprise desk
 
-[Explore Wanza Cooperative across two years](docs/business/wanza-rehearsal.md). The isolated demo includes 48 members, 12 units, a construction project and 24 archived month ends. [View the floor plan](docs/assets/wanza-floor.png) or [inspect the quarterly cash plan](docs/assets/wanza-liquidity.png).
+Track branch allocations, commitments, supplier bills, receivables and fixed assets. Staff can review member requests and issue time-limited response links to tenants, contractors and technicians.
 
 [Rehearse a purchase and review the accounting map](docs/business/enterprise-desk.md). Officers and treasurers can test budgets, commitments, equipment, invoices and settlements. Daily observations and collection scenarios support planning. The guide describes the pilot limits and remaining release checks.
 
@@ -33,11 +60,7 @@ A self-hosted workspace for cooperatives that manage member savings, rental inco
 
 [Run a board meeting or rehearse a fictional cooperative](docs/business/executive-review.md). Review weekly and monthly snapshots, trace ledger amounts, assign exceptions, compare fund balances, approve policy changes and test cash scenarios. A separate treasurer action seals completed months. The optional strict policy requires independent authorization for sensitive operations.
 
-[Desktop board pack](docs/assets/executive-review.png) · [Mobile board pack](docs/assets/executive-phone.png)
-
 ## Reading the dashboard
-
-Use the palette button next to the theme control to switch between copper marble and classic emerald. This browser remembers your finish separately from light, dark or system mode.
 
 Choose a reporting period to compare revenue and expenses. Switch between running totals and bars for individual periods. Use the arrow keys or **View data** to inspect amounts, then open **Financial reports** for the same dates. Fund balances are current snapshots and stay independent of the income period.
 
@@ -49,11 +72,22 @@ A cashier imports the day’s bank credits and checks the reference and amount. 
 
 The interface includes English and Amharic language options, Ethiopian and Gregorian dates, and light and dark themes. Translation coverage and accessibility still require review with staff.
 
+## Run the rehearsal
+
+From the repository root on Windows, use Docker Desktop with Compose, PowerShell 7.2 or newer, Node.js with npm and Chrome. Keep port 47593 free.
+
+```powershell
+npm ci --prefix frontend
+pwsh -NoProfile -File scripts/wanza.ps1 -CheckBrowser
+```
+
+The launcher creates an isolated database, loads fictional records, checks the ledger and audit trail, restores a copy and opens five role workspaces in Chrome. It removes the temporary project on exit. Add `-Keep` to explore the demo afterward. Follow the [Wanza guide](docs/business/wanza-rehearsal.md) for local sign-in and cleanup.
+
 ## Evaluating this release
 
-The dashboard update passed **14 browser tests** and a focused income report test. The earlier release rehearsal covered **220 selected backend tests** and **14 screens at two viewport sizes**. The team also tested a duplicate rent payment and an encrypted database restore using synthetic records. [Read the results and limitations](docs/operations/release-review.md).
+The Wanza rehearsal verified 2,646 audit records and equal debit and credit totals of ETB 5,241,568. The restored database passed the same checks in the same PostgreSQL cluster. [Review the release findings and remaining checks](docs/operations/release-review.md).
 
-Before using real records, agree on financial policies, verify access for each role, reconcile opening balances and demonstrate recovery on the intended host. The [launch checklist](docs/business/launch-checklist.md) identifies who should approve each step.
+Before using real records, obtain accountant approval for policies and opening balances, verify identity links and role permissions, run a parallel close and complete an independent security assessment. Demonstrate recovery of the database, vault, keys and configuration on the intended host. Record the final decision in the [launch checklist](docs/business/launch-checklist.md).
 
 ## Running the software
 
