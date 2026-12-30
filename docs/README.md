@@ -1,6 +1,6 @@
 # Documentation
 
-[Product overview](../README.md) · [Dashboard](assets/overview.png) · [Review inbox](assets/approvals.png) · [Phone layout](assets/leases-mobile.png)
+[Product overview](../README.md) · [Dashboard](assets/overview.png) · [Treasury](assets/treasury.png) · [Phone dashboard](assets/phone.png) · [Review inbox](assets/approvals.png) · [Phone layout](assets/leases-mobile.png)
 
 | I need to… | Start here |
 | --- | --- |

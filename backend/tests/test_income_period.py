@@ -31,3 +31,10 @@ async def test_income_period_includes_both_boundaries(db_session, admin_user):
     await db_session.flush()
     report = await report_service.income_statement(db_session, date(2025, 1, 2), date(2025, 1, 3))
     assert report["total_revenue"] == report["total_expenses"] == "5.00"
+    assert report["daily"] == [
+        {"date": "2025-01-02", "revenue": "2.00", "expense": "2.00"},
+        {"date": "2025-01-03", "revenue": "3.00", "expense": "3.00"},
+    ]
+    assert report["revenues"][0]["amount"] == "5.00"
+    empty = await report_service.income_statement(db_session, date(2025, 1, 5))
+    assert empty["daily"] == []

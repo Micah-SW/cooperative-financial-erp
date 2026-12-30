@@ -1,4 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Trend } from '../components/FinancialCharts';
+import { useLanguage } from '../context/LanguageContext';
 import { reportsApi, membersApi } from '../api';
 import {
   IncomeStatementReport,
@@ -12,7 +15,6 @@ import {
   Card,
   CardContent,
   Badge,
-
   MoneyDisplay,
   LoadingSpinner,
   Alert,
@@ -34,7 +36,18 @@ import { getErrorMessage } from '../api/client';
 import { formatDualDate } from '../utils/ethiopianDate';
 
 export const ReportsPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'tb' | 'income' | 'compliance' | 'statement'>('tb');
+  const [params] = useSearchParams();
+  const { language } = useLanguage();
+  const fromDashboard = params.get('view') === 'income';
+  const dateParam = (key: string) => {
+    const value = params.get(key) ?? '';
+    return fromDashboard && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
+      ? value
+      : '';
+  };
+  const [activeTab, setActiveTab] = useState<'tb' | 'income' | 'compliance' | 'statement'>(
+    fromDashboard ? 'income' : 'tb',
+  );
 
   // Trial Balance State
   const [tbDate, setTbDate] = useState<string>('');
@@ -43,8 +56,8 @@ export const ReportsPage: React.FC = () => {
   const [tbError, setTbError] = useState<string | null>(null);
 
   // Income Statement State
-  const [startDate, setStartDate] = useState<string>('');
-  const [endDate, setEndDate] = useState<string>('');
+  const [startDate, setStartDate] = useState<string>(() => dateParam('from'));
+  const [endDate, setEndDate] = useState<string>(() => dateParam('to'));
   const [incomeStatement, setIncomeStatement] = useState<IncomeStatementReport | null>(null);
   const [incomeLoading, setIncomeLoading] = useState(false);
   const [incomeError, setIncomeError] = useState<string | null>(null);
@@ -113,7 +126,7 @@ export const ReportsPage: React.FC = () => {
         const res = await membersApi.directory();
         setMembers(res.items);
         if (res.items.length > 0) {
-          setSelectedMemberId(id => id || res.items[0].id);
+          setSelectedMemberId((id) => id || res.items[0].id);
         }
       } catch {
         setStmtError('Member directory unavailable.');
@@ -248,15 +261,19 @@ export const ReportsPage: React.FC = () => {
                 <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3 text-xs text-emerald-900">
                   <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
                   <div>
-                    <span className="font-bold text-sm">Trial Balance Equilibrium Verified:</span> Debits equal credits
-                    symmetrically across all 8 chart-of-accounts lines. Total Debits: <strong>{trialBalance.total_debits} ETB</strong> == Total Credits: <strong>{trialBalance.total_credits} ETB</strong>.
+                    <span className="font-bold text-sm">Trial Balance Equilibrium Verified:</span> Debits
+                    equal credits symmetrically across all 8 chart-of-accounts lines. Total Debits:{' '}
+                    <strong>{trialBalance.total_debits} ETB</strong> == Total Credits:{' '}
+                    <strong>{trialBalance.total_credits} ETB</strong>.
                   </div>
                 </div>
               ) : (
                 <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-3 text-xs text-rose-900">
                   <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
                   <div>
-                    <span className="font-bold text-sm">Equilibrium Violation Detected:</span> Total Debits ({trialBalance.total_debits} ETB) do not equal Total Credits ({trialBalance.total_credits} ETB).
+                    <span className="font-bold text-sm">Equilibrium Violation Detected:</span> Total
+                    Debits ({trialBalance.total_debits} ETB) do not equal Total Credits (
+                    {trialBalance.total_credits} ETB).
                   </div>
                 </div>
               )}
@@ -281,9 +298,7 @@ export const ReportsPage: React.FC = () => {
                         <td className="px-5 py-3 font-mono font-bold text-emerald-900">
                           {acc.account_code}
                         </td>
-                        <td className="px-5 py-3 font-semibold text-gray-900">
-                          {acc.account_name}
-                        </td>
+                        <td className="px-5 py-3 font-semibold text-gray-900">{acc.account_name}</td>
                         <td className="px-5 py-3">
                           <Badge variant="neutral" className="text-[10px]">
                             {acc.account_type}
@@ -306,7 +321,10 @@ export const ReportsPage: React.FC = () => {
                   </tbody>
                   <tfoot className="bg-gray-50 border-t-2 border-gray-300 font-mono font-bold text-gray-900">
                     <tr>
-                      <td colSpan={4} className="px-5 py-3 uppercase tracking-wider text-right font-sans">
+                      <td
+                        colSpan={4}
+                        className="px-5 py-3 uppercase tracking-wider text-right font-sans"
+                      >
                         Authoritative General Ledger Totals:
                       </td>
                       <td className="px-5 py-3 text-right text-emerald-800 text-sm">
@@ -358,15 +376,20 @@ export const ReportsPage: React.FC = () => {
             <LoadingSpinner size="lg" text="Calculating revenue and expenditure surplus..." />
           ) : incomeStatement ? (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-6">
+              <div className="overview print:hidden">
+                <Trend income={incomeStatement} am={language === 'am'} detail />
+              </div>
               <div className="text-center pb-4 border-b border-gray-200">
                 <h3 className="font-bold text-lg text-gray-900">
                   Statement of Financial Operations (Income & Expenditure)
                 </h3>
                 <p className="text-xs text-gray-500 mt-1">
-                  Revenues Segregated: Member Operating Dues (Account 4010) vs Commercial Rental (Account 4020)
-                  {startDate && endDate && (
+                  Revenues Segregated: Member Operating Dues (Account 4010) vs Commercial Rental (Account
+                  4020)
+                  {incomeStatement.start_date && incomeStatement.end_date && (
                     <span className="block mt-1 font-mono text-[11px] text-slate-600">
-                      Period: {formatDualDate(startDate)} to {formatDualDate(endDate)}
+                      Period: {formatDualDate(incomeStatement.start_date)} to{' '}
+                      {formatDualDate(incomeStatement.end_date)}
                     </span>
                   )}
                 </p>
@@ -383,7 +406,9 @@ export const ReportsPage: React.FC = () => {
                       {incomeStatement.revenues && incomeStatement.revenues.length > 0 ? (
                         incomeStatement.revenues.map((r, idx) => (
                           <tr key={idx} className="font-sans">
-                            <td className="px-4 py-2.5 font-mono text-gray-500 w-24">{r.account_code}</td>
+                            <td className="px-4 py-2.5 font-mono text-gray-500 w-24">
+                              {r.account_code}
+                            </td>
                             <td className="px-4 py-2.5 font-medium text-gray-900">{r.account_name}</td>
                             <td className="px-4 py-2.5 text-right font-mono font-semibold text-emerald-700">
                               <MoneyDisplay amount={r.amount} />
@@ -400,7 +425,10 @@ export const ReportsPage: React.FC = () => {
                     </tbody>
                     <tfoot className="bg-emerald-50/50 border-t border-gray-200 font-bold font-mono">
                       <tr>
-                        <td colSpan={2} className="px-4 py-2.5 text-right font-sans text-gray-800 uppercase">
+                        <td
+                          colSpan={2}
+                          className="px-4 py-2.5 text-right font-sans text-gray-800 uppercase"
+                        >
                           Total Revenue:
                         </td>
                         <td className="px-4 py-2.5 text-right text-emerald-800 text-sm">
@@ -423,7 +451,9 @@ export const ReportsPage: React.FC = () => {
                       {incomeStatement.expenses && incomeStatement.expenses.length > 0 ? (
                         incomeStatement.expenses.map((e, idx) => (
                           <tr key={idx} className="font-sans">
-                            <td className="px-4 py-2.5 font-mono text-gray-500 w-24">{e.account_code}</td>
+                            <td className="px-4 py-2.5 font-mono text-gray-500 w-24">
+                              {e.account_code}
+                            </td>
                             <td className="px-4 py-2.5 font-medium text-gray-900">{e.account_name}</td>
                             <td className="px-4 py-2.5 text-right font-mono font-semibold text-rose-700">
                               <MoneyDisplay amount={e.amount} />
@@ -440,11 +470,18 @@ export const ReportsPage: React.FC = () => {
                     </tbody>
                     <tfoot className="bg-rose-50/50 border-t border-gray-200 font-bold font-mono">
                       <tr>
-                        <td colSpan={2} className="px-4 py-2.5 text-right font-sans text-gray-800 uppercase">
+                        <td
+                          colSpan={2}
+                          className="px-4 py-2.5 text-right font-sans text-gray-800 uppercase"
+                        >
                           Total Operating Expenses:
                         </td>
                         <td className="px-4 py-2.5 text-right text-rose-800 text-sm">
-                          <MoneyDisplay amount={incomeStatement.total_expenses || incomeStatement.total_expense || '0.00'} />
+                          <MoneyDisplay
+                            amount={
+                              incomeStatement.total_expenses || incomeStatement.total_expense || '0.00'
+                            }
+                          />
                         </td>
                       </tr>
                     </tfoot>
@@ -489,7 +526,9 @@ export const ReportsPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                 <Card className="border-l-4 border-l-gray-600">
                   <CardContent className="p-5">
-                    <span className="text-xs uppercase font-bold text-gray-500">Total Enrolled Members</span>
+                    <span className="text-xs uppercase font-bold text-gray-500">
+                      Total Enrolled Members
+                    </span>
                     <div className="text-2xl font-bold text-gray-900 mt-1 font-mono">
                       {compliance.total_members} Members
                     </div>
@@ -502,7 +541,9 @@ export const ReportsPage: React.FC = () => {
                     <div className="text-2xl font-bold text-emerald-800 mt-1 font-mono">
                       {compliance.compliant_count} Members
                     </div>
-                    <p className="text-xs text-emerald-600 mt-1">Verified payments cover all due cycles</p>
+                    <p className="text-xs text-emerald-600 mt-1">
+                      Verified payments cover all due cycles
+                    </p>
                   </CardContent>
                 </Card>
 
@@ -517,7 +558,10 @@ export const ReportsPage: React.FC = () => {
                 </Card>
               </div>
 
-              <p className="text-sm">Verified payments cover the oldest scheduled dues first, starting at enrollment. This view excludes future cycles and applies no penalties.</p>
+              <p className="text-sm">
+                Verified payments cover the oldest scheduled dues first, starting at enrollment. This
+                view excludes future cycles and applies no penalties.
+              </p>
               {/* Compliance Table */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
                 <table className="w-full text-left text-xs text-gray-700">
@@ -539,7 +583,9 @@ export const ReportsPage: React.FC = () => {
                         </td>
                         <td className="px-5 py-3 font-medium text-gray-900">{m.full_name}</td>
                         <td className="px-5 py-3 text-center font-sans">
-                          {!m.cycles_due ? <span>No cycles due</span> : m.prompt_payer ? (
+                          {!m.cycles_due ? (
+                            <span>No cycles due</span>
+                          ) : m.prompt_payer ? (
                             <Badge variant="success" className="text-[10px]">
                               COVERED
                             </Badge>
@@ -605,7 +651,8 @@ export const ReportsPage: React.FC = () => {
                 <div>
                   <h3 className="text-lg font-bold text-gray-900">{statement.member.full_name}</h3>
                   <p className="text-xs text-gray-500 font-mono">
-                    Member #{statement.member.member_number} • Enrolled: <DateDisplay date={statement.member.date_joined} />
+                    Member #{statement.member.member_number} • Enrolled:{' '}
+                    <DateDisplay date={statement.member.date_joined} />
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-semibold bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">
@@ -615,15 +662,21 @@ export const ReportsPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="p-4 bg-gray-50 rounded-xl border">
-                  <span className="text-xs text-gray-500 uppercase font-bold block">Share Capital (3010)</span>
+                  <span className="text-xs text-gray-500 uppercase font-bold block">
+                    Share Capital (3010)
+                  </span>
                   <div className="text-xl font-bold font-mono text-gray-900 mt-1">
                     <MoneyDisplay amount={statement.share_equity} />
                   </div>
-                  <span className="text-[11px] text-gray-500">{statement.member.current_share_count} Shares</span>
+                  <span className="text-[11px] text-gray-500">
+                    {statement.member.current_share_count} Shares
+                  </span>
                 </div>
 
                 <div className="p-4 bg-gray-50 rounded-xl border">
-                  <span className="text-xs text-gray-500 uppercase font-bold block">Refundable Savings (2010)</span>
+                  <span className="text-xs text-gray-500 uppercase font-bold block">
+                    Refundable Savings (2010)
+                  </span>
                   <div className="text-xl font-bold font-mono text-emerald-700 mt-1">
                     <MoneyDisplay amount={statement.net_balance} />
                   </div>
@@ -631,7 +684,9 @@ export const ReportsPage: React.FC = () => {
                 </div>
 
                 <div className="p-4 bg-emerald-900 text-white rounded-xl">
-                  <span className="text-xs text-emerald-200 uppercase font-bold block">Total Asset Holding</span>
+                  <span className="text-xs text-emerald-200 uppercase font-bold block">
+                    Total Asset Holding
+                  </span>
                   <div className="text-xl font-bold font-mono text-white mt-1">
                     <MoneyDisplay amount={statement.total_holding} className="text-white" />
                   </div>

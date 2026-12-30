@@ -130,6 +130,16 @@ try {
   console.log(
     'Verified bank, vault, review conflict, lease, deposit, invoice and concurrent payment retry',
   );
+  const statement = await (await request('GET', 'reports/income-statement')).json();
+  if (statement.total_revenue !== '100.00' || statement.daily.length !== 1 ||
+      statement.daily[0].date !== date || statement.daily[0].revenue !== '100.00')
+    throw Error('Rent receipt must appear once on its posting date');
+  await page.getByLabel('Income period').selectOption('7');
+  await page.getByLabel('Income period').selectOption('0');
+  await page.getByRole('slider', { name: 'Running totals' }).waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: 'View data' }).click();
+  await page.locator('.period-table tr').filter({ hasText: date }).filter({ hasText: '100.00' }).waitFor();
+  console.log('Verified daily revenue and dashboard data table against rent payment');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 930 });
     await page.evaluate(

@@ -159,51 +159,46 @@ class ReportService:
         if end_date:
             filters.append(JournalEntry.entry_date <= end_date)
 
-        # Sum credits to 4010, 4020 (Revenue)
-        rev_stmt = (
+        # Account totals and the chart must reflect the same database snapshot.
+        statement = (
             select(
-                Account.code,
-                Account.name,
-                func.coalesce(func.sum(JournalLine.credit_amount - JournalLine.debit_amount), Decimal("0.00")),
+                JournalEntry.entry_date, Account.account_type, Account.code, Account.name,
+                func.sum(JournalLine.credit_amount - JournalLine.debit_amount),
             )
+            .select_from(JournalLine)
             .join(Account, JournalLine.account_id == Account.id)
             .join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id)
-            .where(*filters)
-            .where(Account.account_type == "REVENUE")
-            .group_by(Account.code, Account.name)
+            .where(*filters, Account.account_type.in_(["REVENUE", "EXPENSE"]))
+            .group_by(JournalEntry.entry_date, Account.account_type, Account.code, Account.name)
+            .order_by(JournalEntry.entry_date, Account.code)
         )
-        rev_rows = (await db.execute(rev_stmt)).all()
-        total_revenue = Decimal("0.00")
-        revenues = []
-        for code, name, amt in rev_rows:
-            revenues.append({"account_code": code, "account_name": name, "amount": f"{amt:.2f}"})
-            total_revenue += amt
+        accounts = {"REVENUE": {}, "EXPENSE": {}}
+        daily = {}
+        for day, kind, code, name, credit in await db.execute(statement):
+            amount = credit if kind == "REVENUE" else -credit
+            group = accounts[kind]
+            group[code, name] = group.get((code, name), Decimal(0)) + amount
+            totals = daily.setdefault(day, {"REVENUE": Decimal(0), "EXPENSE": Decimal(0)})
+            totals[kind] += amount
 
-        # Sum debits to 5010 (Expense)
-        exp_stmt = (
-            select(
-                Account.code,
-                Account.name,
-                func.coalesce(func.sum(JournalLine.debit_amount - JournalLine.credit_amount), Decimal("0.00")),
-            )
-            .join(Account, JournalLine.account_id == Account.id)
-            .join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id)
-            .where(*filters)
-            .where(Account.account_type == "EXPENSE")
-            .group_by(Account.code, Account.name)
-        )
-        exp_rows = (await db.execute(exp_stmt)).all()
-        total_expense = Decimal("0.00")
-        expenses = []
-        for code, name, amt in exp_rows:
-            expenses.append({"account_code": code, "account_name": name, "amount": f"{amt:.2f}"})
-            total_expense += amt
+        def breakdown(kind):
+            return [
+                {"account_code": code, "account_name": name, "amount": f"{amount:.2f}"}
+                for (code, name), amount in sorted(accounts[kind].items())
+            ]
 
+        revenues, expenses = breakdown("REVENUE"), breakdown("EXPENSE")
+        total_revenue = sum(accounts["REVENUE"].values(), Decimal(0))
+        total_expense = sum(accounts["EXPENSE"].values(), Decimal(0))
         net_surplus = total_revenue - total_expense
 
         return {
             "start_date": start_date,
             "end_date": end_date,
+            "daily": [
+                {"date": day.isoformat(), "revenue": f"{row['REVENUE']:.2f}", "expense": f"{row['EXPENSE']:.2f}"}
+                for day, row in daily.items()
+            ],
             "total_expenses": f"{total_expense:.2f}",
             "net_surplus_deficit": f"{net_surplus:.2f}",
             "revenues": revenues,

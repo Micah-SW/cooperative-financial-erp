@@ -808,6 +808,7 @@ export interface RevenueOrExpenseItem {
 }
 
 export interface IncomeStatementReport {
+  daily?: { date: string; revenue: string; expense: string }[];
   start_date?: string;
   end_date?: string;
   revenues: RevenueOrExpenseItem[];

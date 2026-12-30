@@ -21,7 +21,13 @@ A self-hosted workspace for cooperatives that manage member savings, rental inco
 | What did the board decide? | Governance and vault | Record meetings and votes, manage supporting documents and publish approved records. |
 | Can a figure be explained? | Reports and audit trail | Review period activity, journal entries and recorded actions. |
 
-[See the review inbox](docs/assets/approvals.png) · [Explore a lease on mobile](docs/assets/leases-mobile.png) · [View sign-in](docs/assets/login.png)
+[Treasury dashboard in dark mode](docs/assets/treasury.png) · [Mobile dashboard](docs/assets/phone.png) · [See the review inbox](docs/assets/approvals.png) · [Explore a lease on mobile](docs/assets/leases-mobile.png) · [View sign-in](docs/assets/login.png)
+
+## Reading the dashboard
+
+Choose a reporting period to compare revenue and expenses. Switch between running totals and bars for individual periods. Use the arrow keys or **View data** to inspect amounts, then open **Financial reports** for the same dates. Fund balances are current snapshots and stay independent of the income period.
+
+The treasurer sees fund allocation first on desktop. Cashiers start with unmatched deposits, officers with members and auditors with the trial balance. Viewers see a limited portfolio summary. Members use their own portal.
 
 ## How a deposit becomes a member record
 
@@ -31,7 +37,7 @@ The interface includes English and Amharic language options, Ethiopian and Grego
 
 ## Evaluating this release
 
-The local rehearsal covered **220 selected backend tests**, **six browser tests** and **14 screens at two viewport sizes**. The team also tested a duplicate rent payment and an encrypted database restore using synthetic records. [Read the results and limitations](docs/operations/release-review.md).
+The dashboard update passed **13 browser tests** and a focused income report test. The earlier release rehearsal covered **220 selected backend tests** and **14 screens at two viewport sizes**. The team also tested a duplicate rent payment and an encrypted database restore using synthetic records. [Read the results and limitations](docs/operations/release-review.md).
 
 Before using real records, agree on financial policies, verify access for each role, reconcile opening balances and demonstrate recovery on the intended host. The [launch checklist](docs/business/launch-checklist.md) identifies who should approve each step.
 

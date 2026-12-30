@@ -4,7 +4,8 @@ import { ArrowUpRight, RefreshCw, ChevronRight } from 'lucide-react';
 import { approvalsApi, bankApi, fundsApi, membersApi, reportsApi, transactionsApi } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { Button, DataTable, Modal } from '../components/ui';
+import { Performance, Trend, Allocation } from '../components/FinancialCharts';
+import { DataTable, Modal } from '../components/ui';
 import type { JournalEntryResponse } from '../types';
 import { formatMoney } from '../utils/currency';
 import { formatDualDate } from '../utils/ethiopianDate';
@@ -60,12 +61,12 @@ export function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [viewer, cashier, member, days, revision]);
-  if (member) return <Navigate replace to="/member-portal" />;
+  }, [user?.role, viewer, cashier, member, days, revision]);
+  if (user?.role === 'MEMBER') return <Navigate replace to="/member-portal" />;
 
   const money = (amount?: string) => (amount == null ? '—' : formatMoney(amount, { locale: language }));
-  const funds = data?.funds?.filter((f) => f.is_active);
-  const largest = Math.max(1, ...(funds ?? []).map((f) => Math.abs(Number(f.current_balance))));
+  const funds = data?.funds === null ? null : data?.funds?.filter((f) => f.is_active);
+
   const rows =
     data?.journal?.filter((row) =>
       [row.description, row.source_type, row.source_id, row.entry_date, row.total_amount]
@@ -108,19 +109,66 @@ export function DashboardPage() {
       : []),
   ];
 
+  const profiles = {
+    ADMIN: ['Cooperative overview', 'አጠቃላይ እይታ', '/approvals', 'Review inbox', 'ግምገማ', '/approvals'],
+    OFFICER: ['Member operations', 'የአባላት አገልግሎት', '/members', 'Member directory', 'አባላት', '/members'],
+    CASHIER: [
+      'Collections desk',
+      'ስብስቦች',
+      '/contributions',
+      'Contributions',
+      'መዋጮ',
+      '/bank-reconciliation',
+    ],
+    TREASURER: ['Treasury overview', 'የፋይናንስ እይታ', '/funds', 'Manage funds', 'ፈንዶች', '/approvals'],
+    AUDITOR: ['Audit overview', 'የኦዲት እይታ', '/audit-logs', 'Audit trail', 'ኦዲት', '/reports'],
+    VIEWER: ['Portfolio overview', 'አጠቃላይ እይታ', '/properties', 'Properties', 'ንብረቶች', '/members'],
+  };
+  const [title, titleAm, action, actionLabel, actionAm, priorityPath] = profiles[user?.role ?? 'VIEWER'];
+  tasks.sort((a, b) => Number(b.to === priorityPath) - Number(a.to === priorityPath));
+  const operations = (
+    <section className="panel operations" aria-label={am ? 'የዕለት ሥራ' : 'Daily operations'}>
+      {tasks.map((task) => (
+        <Link key={task.to} to={task.to}>
+          {task.name}
+          <strong className={task.to === '/reports' && !data?.trial?.is_balanced ? 'warning' : ''}>
+            {task.value ?? '—'}
+          </strong>
+          <ChevronRight size={14} />
+        </Link>
+      ))}
+    </section>
+  );
+  const priority = cashier || user?.role === 'OFFICER' || user?.role === 'AUDITOR' || viewer;
   return (
-    <div className="overview space-y-6" aria-busy={!data}>
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <h1>{am ? 'አጠቃላይ እይታ' : 'Cooperative overview'}</h1>
-        <Button
-          variant="outline"
-          disabled={!data}
-          onClick={() => refresh((n) => n + 1)}
-          className="gap-2"
-        >
-          <RefreshCw size={15} className={!data ? 'animate-spin' : ''} />
-          {am ? 'አድስ' : 'Refresh'}
-        </Button>
+    <div className={user?.role === 'TREASURER' ? 'overview treasury' : 'overview'} aria-busy={!data}>
+      <div className="overview-head">
+        <h1>{am ? titleAm : title}</h1>
+        <div className="overview-tools">
+          {!viewer && (
+            <select
+              aria-label="Income period"
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value))}
+            >
+              <option value="7">{am ? 'ያለፉት 7 ቀናት' : 'Last 7 days'}</option>
+              <option value="30">{am ? 'ያለፉት 30 ቀናት' : 'Last 30 days'}</option>
+              <option value="90">{am ? 'ያለፉት 90 ቀናት' : 'Last 90 days'}</option>
+              <option value="0">{am ? 'ሁሉም' : 'All time'}</option>
+            </select>
+          )}
+          <button
+            aria-label={am ? 'አድስ' : 'Refresh'}
+            title={am ? 'አድስ' : 'Refresh'}
+            disabled={!data}
+            onClick={() => refresh((n) => n + 1)}
+          >
+            <RefreshCw size={15} className={!data ? 'animate-spin' : ''} />
+          </button>
+          <Link to={action}>
+            {am ? actionAm : actionLabel} <ArrowUpRight size={16} />
+          </Link>
+        </div>
       </div>
       {data && Object.values(data).includes(null) && (
         <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">
@@ -129,84 +177,30 @@ export function DashboardPage() {
             : 'Some records could not load. Unavailable figures show a dash. Refresh to retry.'}
         </p>
       )}
-      {!viewer && (
-        <section className="income-panel">
-          <div className="flex items-center justify-between gap-3">
-            <h2>{am ? 'የገቢ መግለጫ' : 'Income statement'}</h2>
-            <select
-              aria-label="Income period"
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value))}
-            >
-              <option value="30">{am ? 'ያለፉት 30 ቀናት' : 'Last 30 days'}</option>
-              <option value="90">{am ? 'ያለፉት 90 ቀናት' : 'Last 90 days'}</option>
-              <option value="0">{am ? 'ሁሉም' : 'All time'}</option>
-            </select>
-          </div>
-          <dl className="grid md:grid-cols-3 gap-6 mt-6">
+      {priority && operations}
+      {!viewer && <Performance income={data?.income} am={am} />}
+      <div className={viewer ? 'portfolio-grid' : 'chart-grid'}>
+        {!viewer && <Trend key={days + '-' + revision} income={data?.income} am={am} />}
+        <Allocation funds={funds} am={am} />
+        {viewer && (
+          <section className="panel portfolio-links">
+            <h2>{am ? 'ንብረቶች' : 'Assets and projects'}</h2>
             {[
-              [am ? 'ገቢ' : 'Revenue', data?.income?.total_revenue],
-              [am ? 'ወጪ' : 'Expenses', data?.income?.total_expense],
-              [am ? 'የተጣራ ትርፍ' : 'Net surplus / deficit', data?.income?.net_surplus],
-            ].map(([name, value]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{money(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
-      <div className="grid xl:grid-cols-[1.4fr_1fr] gap-6">
-        <section className="desk-panel">
-          <Link className="flex items-center justify-between" to="/funds">
-            <h2>{am ? 'ፈንዶች' : 'Fund balances'}</h2>
-            <ArrowUpRight size={18} />
-          </Link>
-          {funds?.length === 0 && <p className="mt-6">No active funds</p>}
-          {data?.funds === null && <p role="alert">Fund balances unavailable</p>}
-          {funds?.map((f) => (
-            <Link key={f.id} to={'/funds/' + f.id} className="block mt-5 text-sm">
-              <div className="flex justify-between gap-2 flex-wrap">
-                <span>{f.name}</span>
-                <strong>{money(f.current_balance)}</strong>
-              </div>
-              <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-700 mt-2">
-                <div
-                  className={
-                    Number(f.current_balance) < 0
-                      ? 'bg-rose-600 h-full rounded-full'
-                      : 'bg-emerald-600 h-full rounded-full'
-                  }
-                  style={{ width: (Math.abs(Number(f.current_balance)) / largest) * 100 + '%' }}
-                />
-              </div>
-            </Link>
-          ))}
-        </section>
-        <section className="desk-panel">
-          <h2>{am ? 'የዕለት ሥራ' : 'Daily operations'}</h2>
-          <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-700">
-            {tasks.map((task) => (
-              <Link key={task.to} to={task.to} className="flex items-center py-3 gap-2 text-sm">
-                {task.name}
-                <strong
-                  className={
-                    task.to === '/reports' && data?.trial?.is_balanced === false
-                      ? 'ml-auto text-rose-700 dark:text-rose-300'
-                      : 'ml-auto'
-                  }
-                >
-                  {task.value ?? '—'}
-                </strong>
-                <ChevronRight size={15} />
+              [am ? 'ንብረቶች' : 'Properties', '/properties'],
+              [am ? 'የኪራይ ውሎች' : 'Leases', '/leases'],
+              [am ? 'ፕሮጀክቶች' : 'Capital projects', '/projects'],
+            ].map(([name, path]) => (
+              <Link key={path} to={path}>
+                {name}
+                <ArrowUpRight size={16} />
               </Link>
             ))}
-          </div>
-        </section>
+          </section>
+        )}
       </div>
+      {!priority && operations}
       {!viewer && (
-        <section className="space-y-4">
+        <section className="panel journal space-y-4">
           <h2>{am ? 'የቅርብ ጊዜ ግብይቶች' : 'Recent journal entries'}</h2>
           {data?.journal === null ? (
             <p role="alert">Journal unavailable</p>

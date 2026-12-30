@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 220" preserveAspectRatio="none">
+<defs>
+ <filter id="fold" x="-30%" y="-50%" width="160%" height="200%">
+ <feTurbulence type="fractalNoise" baseFrequency=".009 .015" numOctaves="5" seed="13" result="stone"/>
+ <feDisplacementMap in="SourceGraphic" in2="stone" scale="130" xChannelSelector="R" yChannelSelector="G"/>
+ </filter>
+ <linearGradient id="quartz" gradientTransform="rotate(34)">
+ <stop stop-color="#1e5f57"/><stop offset=".6" stop-color="#9aa698"/><stop offset=".85" stop-color="#d4c2a5"/><stop offset="1" stop-color="#557579"/>
+ </linearGradient>
+ <path id="seam" d="M220 300 Q 305 146 410 125 T510 -95"/>
+</defs>
+<g filter="url(#fold)" fill="none">
+<use href="#seam" stroke="#39776c" stroke-width="190"/>
+<use href="#seam" stroke="url(#quartz)" stroke-width="138"/>
+<use href="#seam" stroke="#183c3d" stroke-width="115"/>
+<use href="#seam" stroke="#768b85" stroke-width="90"/>
+<use href="#seam" stroke="#d7d0bc" stroke-width="82"/>
+<use href="#seam" stroke="#606c6a" stroke-width="78"/>
+<use href="#seam" stroke="#ad5831" stroke-width="55"/>
+<use href="#seam" stroke="#f6a65a" stroke-width="49"/>
+<use href="#seam" stroke="#ffe5b3" stroke-width="40"/>
+<use href="#seam" stroke="#898e84" stroke-width="38"/>
+<use href="#seam" stroke="#1c4944" stroke-width="27"/>
+<use href="#seam" stroke="#5a847d" stroke-width="23"/>
+<use href="#seam" stroke="#203c3d" stroke-width="17"/>
+<use href="#seam" stroke="#c78653" stroke-width="3"/>
+<use href="#seam" transform="translate(-122 -6)" stroke="#cfb48c" stroke-width="2"/>
+<use href="#seam" transform="translate(-145 -10)" stroke="#6e9993" stroke-width="5"/>
+<use href="#seam" transform="translate(95 5)" stroke="#f8c792" stroke-width="8"/>
+</g></svg>

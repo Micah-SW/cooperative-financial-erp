@@ -2,14 +2,22 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function signIn(page: Page, role = 'ADMIN') {
   const user = { role, username: 'fixture', full_name: 'Sample User' };
+  const daily = Array.from({ length: 30 }, (_, i) => ({
+    date: '2026-11-' + String(i + 1).padStart(2, '0'),
+    revenue: String([800, 4850, 1960, 0, 1020, 7300, 880, 120, 2890, 5220][i % 10]),
+    expense: String([0, 1250, 0, 80, 720, 50, 1850, 900, 0, 420][i % 10]),
+  }));
   const responses: Record<string, unknown> = {
     'auth/login': { access_token: 'fixture', user },
     'auth/me': user,
     members: { items: [], total: 0, pages: 0 },
     'reports/income-statement': {
+      daily,
+      start_date: '2026-11-01',
+      end_date: '2026-11-30',
       total_revenue: '75120.00',
-      total_expense: '4300.00',
-      net_surplus: '70820.00',
+      total_expense: '15810.00',
+      net_surplus: '59310.00',
     },
     'reports/trial-balance': { is_balanced: false },
     'bank/suspense': [],
@@ -52,7 +60,8 @@ test('overview, journal inspection and session cleanup', async ({ page }, info) 
   await expect(page.getByText('Review imbalance')).toBeVisible();
   await expect(page.getByText('Active members').locator('strong')).toHaveText('0');
   await expect(page.getByText('December deposit')).toBeVisible();
-  await page.screenshot({ path: info.outputPath('overview.png') });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('overview.png') });
   await page.getByText('December deposit').click();
   await expect(page.getByRole('dialog')).toContainText('Operating income');
   await page.keyboard.press('Escape');
@@ -64,9 +73,11 @@ test('overview, journal inspection and session cleanup', async ({ page }, info) 
 test('sign-in at desktop and mobile sizes', async ({ page }, info) => {
   await page.goto('/login');
   await expect(page.getByText('Welcome back')).toBeVisible();
-  await page.screenshot({ path: info.outputPath('login.png') });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('login.png') });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: info.outputPath('mobile.png') });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('mobile.png') });
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
   await page.getByRole('button', { name: 'አማርኛ' }).click();
   await expect(page.getByText('እንኳን ደህና መጡ')).toBeVisible();
@@ -149,4 +160,87 @@ test('directory export collects all pages and quotes text', async ({ page }) => 
   expect(csv).toContain('Test Member 100');
   expect(csv).toContain("'+251900000001");
   expect(pages).toEqual([1, 2]);
+});
+
+test('chart supports keyboard, exact amounts, dark mode and phone layout', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('coop_theme', 'dark'));
+  await signIn(page, 'TREASURER');
+  const plot = page.getByRole('slider');
+  await expect(plot).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('treasury.png') });
+  await plot.focus();
+  await plot.press('ArrowRight');
+  await expect(plot).toHaveAttribute('aria-valuetext', /5,650.00/);
+  await page.getByRole('button', { name: 'By period' }).click();
+  await page.getByRole('button', { name: 'View data' }).click();
+  await expect(page.locator('.period-table')).toContainText('4,850.00');
+  await page.getByRole('button', { name: 'View chart' }).click();
+  await page.setViewportSize({ width: 390, height: 884 });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('phone.png') });
+  await expect(page.locator('main')).toHaveJSProperty('scrollWidth', 390);
+});
+test('viewer dashboard only requests permitted registers', async ({ page }) => {
+  const restricted: string[] = [];
+  page.on('request', (r) => {
+    if (/api\/v1\/(reports|transactions|bank|approvals)/.test(r.url())) restricted.push(r.url());
+  });
+  await signIn(page, 'VIEWER');
+  await expect(page.getByText('Operating fund')).toBeVisible();
+  await expect(page.getByText('Portfolio overview')).toBeVisible();
+  await expect(page.getByRole('slider')).toHaveCount(0);
+  expect(restricted).toEqual([]);
+});
+
+test('statement drill-down retains the selected range', async ({ page }) => {
+  await signIn(page);
+  const request = page.waitForRequest((r) =>
+    r.url().includes('reports/income-statement?start_date=2026-11-01&end_date=2026-11-30'),
+  );
+  await page.locator('.plot-foot a').click();
+  await request;
+  await expect(page.getByText('Statement of Financial Operations', { exact: false })).toBeVisible();
+  await expect(page.getByRole('slider')).toBeVisible();
+});
+
+for (const [role, heading, firstTask, path] of [
+  ['CASHIER', 'Collections desk', 'Unmatched deposits', '/contributions'],
+  ['OFFICER', 'Member operations', 'Active members', '/members'],
+  ['AUDITOR', 'Audit overview', 'Trial balance', '/audit-logs'],
+]) {
+  test(role + ' opens with its priority workflow', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await signIn(page, role);
+    await expect(page.locator('main h1')).toHaveText(heading);
+    await expect(page.locator('.operations a').first()).toContainText(firstTask);
+    await expect(page.locator('.overview-tools a')).toHaveAttribute('href', path);
+    await expect(page.getByRole('slider')).toBeVisible();
+    if (role === 'CASHIER')
+      await expect(page.locator('.operations a[href="/approvals"]')).toHaveCount(0);
+    expect(await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  });
+}
+
+test('empty periods and negative balances do not produce misleading charts', async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByRole('slider')).toBeVisible();
+  await page.route('**/api/v1/funds', (route) =>
+    route.fulfill({
+      json: [
+        { id: '1', name: 'Reserve', is_active: true, current_balance: '-12.00' },
+        { id: '2', name: 'Operating', is_active: true, current_balance: '95.00' },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/reports/income-statement*', (route) =>
+    route.fulfill({
+      json: { daily: [], total_revenue: '0.00', total_expense: '0.00', net_surplus: '0.00' },
+    }),
+  );
+  await page.getByLabel('Income period').selectOption('7');
+  await expect(page.getByText('No revenue or expenses recorded in this period')).toBeVisible();
+  await expect(page.locator('.fund-list')).toContainText('Reserve');
+  await expect(page.locator('.fund-ring')).toHaveCount(0);
+  await expect(page.getByRole('slider')).toHaveCount(0);
 });

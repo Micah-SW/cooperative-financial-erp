@@ -207,43 +207,6 @@ body {
   letter-spacing: -0.025em;
   font-weight: 600;
 }
-.income-panel,
-.desk-panel {
-  padding: clamp(18px, 2vw, 30px);
-  border-radius: 16px;
-}
-.income-panel {
-  background: #104a45;
-  color: white;
-}
-.income-panel dt {
-  color: #c0e1d9;
-  font-size: 14px;
-}
-.income-panel dd {
-  font-size: clamp(18px, 1.7vw, 30px);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  overflow-wrap: anywhere;
-}
-.income-panel dl div:last-child dd {
-  color: #ffdbab;
-}
-.workspace main .income-panel select {
-  background: #1b5a54;
-  color: white;
-  border: 1px solid #ffffff42;
-  border-radius: 8px;
-  padding: 6px 10px;
-  font-size: 14px;
-}
-.desk-panel {
-  background: hsl(var(--bg-surface));
-  border: 1px solid hsl(var(--border-subtle));
-}
-.desk-panel a:hover {
-  color: #219a8b;
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,
