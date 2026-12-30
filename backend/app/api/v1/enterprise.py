@@ -355,6 +355,8 @@ class DrawerReview(BaseModel):
     line: UUID
     reason: str = Field(min_length=5, max_length=300)
     previous: UUID | None = None
+    additional_lines: list[UUID] = Field(default_factory=list, max_length=49)
+    additional_movements: dict[UUID, UUID | None] = Field(default_factory=dict, max_length=49)
 
 
 @router.post("/drawer/{movement}/review")
@@ -369,34 +371,80 @@ async def review_cash(
     )
     await check_open(db, row.through)
     key = str(movement)
-    review = (await reconcile_day(db, row.through, user.id)).get(key)
-    ensure(review is not None, "Only receipts and payments can be matched")
+    reviews = await reconcile_day(db, row.through, user.id)
+    review = reviews.get(key)
+    ensure(review, "Only receipts and payments can be matched")
     last = review["history"][-1] if review["history"] else {}
     ensure(
         last.get("id") == (str(body.previous) if body.previous else None),
         "Review changed. Refresh the drawer.",
     )
     if body.action == "match":
-        candidate = next((c for c in review["choices"] if c["line"] == str(body.line)), None)
-        ensure(candidate is not None, "Choose an available independent cash line after counting")
-        journal = candidate["journal"]
+        ensure(movement not in body.additional_movements, "Repeated movement")
+        movements = {movement: body.previous, **body.additional_movements}
+        lines = [str(body.line), *map(str, body.additional_lines)]
+        ensure(len(set(lines)) == len(lines), "Repeated line")
+        pool = {c["line"]: c for c in next(iter(reviews.values())).get("available", [])}
+        ensure(all(line in pool for line in lines), "Choose available independent cash lines")
+        amounts = [Decimal(pool[line]["amount"]) for line in lines]
+        journals = [pool[line]["journal"] for line in lines]
+        total = Decimal(0)
+        for mid, previous in movements.items():
+            item = reviews.get(str(mid))
+            ensure(item and item["status"] == "Unmatched", "Choose counted, unmatched movements")
+            history = item["history"]
+            ensure(
+                (history[-1]["id"] if history else None) == (str(previous) if previous else None),
+                "Movement review changed",
+            )
+            other = await db.get(Control, mid)
+            ensure(
+                other.author == row.author and other.payload["kind"] == row.payload["kind"],
+                "Group one cashier and one direction",
+            )
+            total += Decimal(other.payload["delta"])
+        ensure(
+            all(v * total > 0 for v in amounts) and sum(amounts) == total,
+            "Cash lines must match the direction and combined total exactly",
+        )
+        ids = list(map(str, movements))
     else:
         ensure(
-            last.get("action") == "match" and last["line"] == str(body.line),
+            last.get("action") == "match"
+            and last["line"] == str(body.line)
+            and not body.additional_lines
+            and not body.additional_movements,
             "Select the current match to release",
         )
-        journal = last["journal"]
-    payload = dict(**body.model_dump(mode="json"), movement=key, journal=journal)
-    event = await record(
-        db,
-        "drawer_review",
-        user.id,
-        payload,
-        f"drawer-review:{key}:{body.previous or 'first'}",
-        row.through,
-    )
+        ids = last.get("movements", [key])
+        lines = last.get("lines", [last["line"]])
+        journals = last.get("journals", [last["journal"]])
+    for mid in ids:
+        trail = reviews[mid]["history"]
+        previous_id = trail[-1]["id"] if trail else None
+        payload = dict(
+            action=body.action,
+            reason=body.reason,
+            movement=mid,
+            previous=previous_id,
+            journal=journals[0],
+            line=lines[0],
+            journals=journals,
+            lines=lines,
+            movements=ids,
+        )
+        event = await record(
+            db,
+            "drawer_review",
+            user.id,
+            payload,
+            f"drawer-review:{mid}:{previous_id or 'first'}",
+            row.through,
+        )
+        if mid == key:
+            event_id = event.id
     await db.commit()
-    return {"id": str(event.id)}
+    return {"id": str(event_id)}
 
 
 @router.post("/drawer")

@@ -32,7 +32,7 @@ async def reconcile_day(db, day, reviewer):
     cutoff = await closed_through(db)
     sealed = bool(cutoff and day <= cutoff)
     active = {k: v[-1] for k, v in history.items() if v[-1]["action"] == "match"}
-    used = {v["line"] for v in active.values()}
+    used = {line for v in active.values() for line in v.get("lines", [v["line"]])}
     reversal = aliased(JournalEntry)
     query = (
         select(JournalLine, JournalEntry)
@@ -57,6 +57,7 @@ async def reconcile_day(db, day, reviewer):
         available.setdefault(amount, []).append(
             {
                 "line": key,
+                "amount": str(amount),
                 "journal": str(entry.id),
                 "number": line.line_no,
                 "description": entry.description,
@@ -70,7 +71,10 @@ async def reconcile_day(db, day, reviewer):
         key = str(row.id)
         choices = []
         if key in active:
-            status = "Matched" if active[key]["line"] in valid else "Reversed"
+            match = active[key]
+            status = (
+                "Matched" if valid.issuperset(match.get("lines", [match["line"]])) else "Reversed"
+            )
         elif row.author not in counted:
             status = "Awaiting count"
         else:
@@ -83,4 +87,8 @@ async def reconcile_day(db, day, reviewer):
             "choices": choices,
             "history": history.get(key, []),
         }
+    if result and not sealed:
+        next(iter(result.values()))["available"] = [
+            c for group in available.values() for c in group
+        ]
     return result

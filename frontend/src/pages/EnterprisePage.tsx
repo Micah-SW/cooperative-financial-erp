@@ -10,6 +10,7 @@ import './executive.css';
 
 type CashReview = {
   sealed: boolean;
+  available?: { line: string; journal: string; amount: string; description: string; number: number }[];
   status: string;
   choices: {
     line: string;
@@ -22,6 +23,9 @@ type CashReview = {
     action: string;
     line: string;
     journal: string;
+    lines?: string[];
+    journals?: string[];
+    movements?: string[];
     reviewer: string;
     time: string;
     reason: string;
@@ -837,6 +841,36 @@ export default function EnterprisePage() {
                   {button('Record cash')}
                 </form>
               )}
+              {role === 'TREASURER' && data.drawer.some(x => x.review?.status === 'Unmatched') && (
+                <details className="book-note">
+                  <summary>Split or group cash movements</summary>
+                  <p>Choose movements for one cashier and direction, then select the corresponding cash lines. Releasing any part releases the entire group.</p>
+                  <form key={version} onSubmit={e => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    const ids = f.getAll('movement').map(String);
+                    const lines = f.getAll('line').map(String);
+                    if (!ids.length || !lines.length) return error('Select movements and journal lines.');
+                    const previous = (id: string) => data.drawer.find(x => x.id === id)?.review?.history.slice(-1)[0]?.id ?? null;
+                    void post('/drawer/' + ids[0] + '/review', {
+                      action: 'match', line: lines[0], additional_lines: lines.slice(1),
+                      previous: previous(ids[0]), reason: f.get('reason'),
+                      additional_movements: Object.fromEntries(ids.slice(1).map(id => [id, previous(id)])),
+                    });
+                  }}>
+                    <fieldset><legend>Drawer movements</legend>
+                      {data.drawer.filter(x => x.review?.status === 'Unmatched').map(x =>
+                        <div key={x.id}><label><input type="checkbox" name="movement" value={x.id}/> {x.cashier.slice(0,8)} · {x.reference} · {x.kind} · ETB {currency(x.amount)}</label></div>)}
+                    </fieldset>
+                    <fieldset><legend>Available journal lines</legend>
+                      {data.drawer.flatMap(x => x.review?.available ?? []).map(c =>
+                        <div key={c.line}><label><input type="checkbox" name="line" value={c.line}/> {c.description} · {c.journal} #{c.number} · ETB {currency(c.amount)}</label></div>)}
+                    </fieldset>
+                    <label>Group evidence <input name="reason" required minLength={5} maxLength={300}/></label>
+                    {button('Match group')}
+                  </form>
+                </details>
+              )}
               <div className="book-scroll">
                 <table>
                   <thead>
@@ -888,9 +922,9 @@ export default function EnterprisePage() {
                                         <p key={h.id} className="break-words">
                                           {h.action} · {h.time} · {h.reason}
                                           <br />
-                                          Journal {h.journal}
+                                          Journals {(h.journals ?? [h.journal]).join(', ')}
                                           <br />
-                                          Line {h.line}
+                                          Lines {(h.lines ?? [h.line]).join(', ')}<br/>Movements {(h.movements ?? [x.id]).join(', ')}
                                           <br />
                                           Reviewer {h.reviewer}
                                         </p>
@@ -934,7 +968,7 @@ export default function EnterprisePage() {
                                             />
                                           </label>
                                         </div>
-                                        {button(release ? 'Release match' : 'Match cash line')}
+                                        {button(release ? (last.movements?.length ?? 1) > 1 ? 'Release group' : 'Release match' : 'Match cash line')}
                                       </form>
                                     )}
                                 </div>

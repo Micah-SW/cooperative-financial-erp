@@ -304,6 +304,23 @@ async def test_cash_review(
         await review("AB", 403, actor)
     await review("OP", 409)
     await review("EF", 409)
+    second = await post(admin_user, "second")
+    extra = next(
+        c for c in (await items())["AB"]["review"]["choices"] if c["journal"] == str(second.id)
+    )
+    body.update(additional_movements={rows["CD"]["id"]: None})
+    await review("AB", 409)
+    body.update(additional_lines=[choice["line"]])
+    await review("AB", 409)
+    body.update(additional_lines=[extra["line"]])
+    group = await review("AB", 200)
+    assert (await items())["CD"]["review"]["status"] == "Matched"
+    body.pop("additional_lines")
+    body.pop("additional_movements")
+    body.update(action="release", previous=group["id"])
+    reset = await review("AB", 200)
+    assert (await items())["CD"]["review"]["status"] == "Unmatched"
+    body.update(action="match", previous=reset["id"])
     matched = await review("AB", 200)
     await review("AB", 409)
     await review("CD", 409)
@@ -313,7 +330,7 @@ async def test_cash_review(
     await review("AB", 409)
     body.update(action="match", previous=released["id"])
     await review("AB", 200)
-    assert await db_session.scalar(select(func.count()).select_from(JournalEntry)) == 2
+    assert await db_session.scalar(select(func.count()).select_from(JournalEntry)) == 3
     await ledger_service.reverse_journal_entry(
         db_session,
         original_entry_id=entry.id,
@@ -322,7 +339,7 @@ async def test_cash_review(
     )
     await db_session.commit()
     final = (await items())["AB"]["review"]
-    assert final["status"] == "Reversed" and len(final["history"]) == 3
+    assert final["status"] == "Reversed" and len(final["history"]) == 5
     await record(db_session, "close", admin_user.id, {}, "test-close", today())
     await db_session.commit()
     body.update(action="release", previous=final["history"][-1]["id"])
