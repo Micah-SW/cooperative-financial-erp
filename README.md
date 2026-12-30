@@ -1,5 +1,8 @@
 # Ethiopian Women’s Cooperative ERP
 
+[![ERP tests](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/tests.yml)
+[![PostgreSQL checks](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/postgres.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/postgres.yml)
+
 A self-hosted ERP for Ethiopian cooperatives that collect member savings, rent commercial property and oversee construction. Follow a deposit from the bank statement to a member receipt, check what cash remains after commitments and bring the underlying entries to a board meeting. Accounts are kept in Ethiopian birr (ETB).
 
 **Staging candidate** · [Owner’s guide](docs/business/owners-guide.md) · [Try the demo](#run-the-rehearsal) · [Launch checklist](docs/business/launch-checklist.md) · [Installation](docs/operations/setup.md) · [Documentation](docs/README.md)
@@ -82,6 +85,18 @@ pwsh -NoProfile -File scripts/wanza.ps1 -CheckBrowser
 ```
 
 The launcher creates an isolated database, loads fictional records, checks the ledger and audit trail, restores a copy and opens five role workspaces in Chrome. It removes the temporary project on exit. Add `-Keep` to explore the demo afterward. Follow the [Wanza guide](docs/business/wanza-rehearsal.md) for local sign-in and cleanup.
+
+## Automated checks
+
+Click either badge above to see recent runs on GitHub. Both workflows run on pushes to `main` and pull requests targeting `main`. Contributors can open **Checks** on a pull request and expand a failed step to see the command and error. Maintainers can also select **Run workflow** from either workflow page.
+
+| Check | What it verifies |
+| --- | --- |
+| [API and business rules](.github/workflows/tests.yml) | Selected Python 3.11 regression tests cover sign-in, member records, ledger entries, audit history, reporting and enterprise workflows. |
+| [Production build and browser tests](.github/workflows/tests.yml) | Node.js 22 builds the TypeScript client. Playwright then checks the built app in Chromium using synthetic API responses. |
+| [PostgreSQL checks](.github/workflows/postgres.yml) | A disposable PostgreSQL 16 instance exercises migration upgrades and downgrades, database triggers and the member lifecycle. Skipped integration tests fail the check. |
+
+The jobs need no deployment secrets. When reproducing the database checks locally, use a dedicated, disposable test database. The migration tests **remove and recreate tables**. The automated checks cover selected suites. Run the [Wanza rehearsal](#run-the-rehearsal) separately to exercise the full application and database restore.
 
 ## Evaluating this release
 
