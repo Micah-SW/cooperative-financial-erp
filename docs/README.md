@@ -4,6 +4,7 @@
 
 | I need to… | Start here |
 | --- | --- |
+| Rehearse two years of cooperative operations | [Wanza Cooperative](business/wanza-rehearsal.md) |
 | Run trade approvals, inspect cash or test a collection scenario | [Enterprise desk](business/enterprise-desk.md) |
 | Run a board meeting, review rules or simulate a year | [Executive review and rehearsal](business/executive-review.md) |
 | Understand current capabilities, gaps and development priorities | [Product review and research plan](business/product-review.md) |

@@ -1,0 +1,449 @@
+"""Reviewed cutover, access approval and exception ownership."""
+
+import csv
+import io
+from datetime import date
+from decimal import Decimal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.enterprise import Decision, checker, ensure, maker, reader, session
+from app.api.v1.reviews import owners
+from app.core.dependencies import require_role
+from app.core.enums import UserRole
+from app.models import (
+    BankAccount,
+    BankStatementLine,
+    Contribution,
+    ContributionSchedule,
+    Control,
+    Member,
+    RentalIncome,
+    User,
+)
+from app.schemas.contribution import ContributionCreate
+from app.services.contribution_service import contribution_service
+from app.services.controls import check_open, latest, lock, record, rules, today
+from app.services.workflows import route_open, routes
+
+router = APIRouter()
+admin = Depends(require_role(UserRole.ADMIN))
+CATEGORIES = [
+    "decision",
+    "inquiry",
+    "identity",
+    "rent",
+    "repair",
+    "held",
+    "renew",
+    "budget",
+    "fund",
+    "cost",
+    "trade",
+    "bank",
+    "expense",
+    "settlement",
+    "approval",
+    "close",
+]
+
+
+class Rule(BaseModel):
+    category: str
+    owner: UUID | None = None
+    days: int = Field(ge=0, le=90)
+
+
+@router.get("")
+async def state(db: AsyncSession = session, user: User = reader):
+    requests = []
+    if user.role in ("ADMIN", "TREASURER", "AUDITOR"):
+        decided = set(
+            await db.scalars(select(Control.key).where(Control.kind == "access-decision"))
+        )
+        for x in await db.scalars(
+            select(Control).where(Control.kind == "access-request", Control.through == today())
+        ):
+            if "access-decision/" + str(x.id) not in decided:
+                requests.append(dict(**x.payload, id=x.id))
+    batches = []
+    for x in await db.scalars(
+        select(Control)
+        .where(Control.kind == "cutover")
+        .order_by(Control.created_at.desc())
+        .limit(30)
+    ):
+        r = await db.scalar(select(Control).where(Control.key == "cutover/" + str(x.id)))
+        batches.append(dict(id=x.id, **x.payload, decision=r.payload if r else None))
+    return {
+        "owners": await owners(db),
+        "categories": CATEGORIES,
+        "routes": await routes(db),
+        "requests": requests,
+        "review_access": (await rules(db)).review_access,
+        "batches": batches,
+    }
+
+
+@router.post("/access/{i}")
+async def access(i: UUID, d: Decision, db: AsyncSession = session, user: User = checker):
+    await lock(db, exclusive=True)
+    req = await db.get(Control, i)
+    key = "access-decision/" + str(i)
+    ensure(
+        req
+        and req.kind == "access-request"
+        and req.author != user.id
+        and req.payload["target"] != str(user.id)
+        and req.through == today(),
+        "Another reviewer is required",
+    )
+    ensure(not await db.scalar(select(Control.id).where(Control.key == key)), "Already decided")
+    ensure(d.reason.strip(), "State the reason")
+    await record(db, "access-decision", user.id, d.model_dump(), key)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/route")
+async def configure(p: Rule, db: AsyncSession = session, user: User = admin):
+    ensure(
+        p.category in CATEGORIES and (not p.owner or p.owner in await owners(db)),
+        "Select a reviewer",
+    )
+    await lock(db, exclusive=True)
+    await record(db, "route", user.id, p.model_dump(mode="json"))
+    count = await route_open(db)
+    await db.commit()
+    return {"assigned": count}
+
+
+class Import(BaseModel):
+    reference: str = Field(pattern=r"^[a-zA-Z0-9._-]{3,50}$")
+    bank: UUID
+    control_total: Decimal = Field(gt=0, decimal_places=2, max_digits=15)
+    content: str = Field(min_length=10, max_length=50000)
+    preview: bool = True
+
+
+def parse(p):
+    try:
+        rows = list(csv.reader(io.StringIO(p.content.lstrip("\ufeff")), strict=True))
+    except csv.Error as exc:
+        raise HTTPException(422, "Invalid CSV") from exc
+    ensure(
+        rows and rows[0] == ["member", "date", "refundable", "operating", "reference"],
+        "Use the exact CSV header from the template",
+    )
+    ensure(
+        1 < len(rows) <= 101 and all(len(r) == 5 for r in rows[1:]),
+        "Supply 1 to 100 rows of five columns",
+    )
+    return [[s.strip() for s in r] for r in rows[1:]]
+
+
+async def validate(db, rows, bank, total):
+    account = await db.get(BankAccount, bank)
+    ensure(account and account.is_active, "Select an active bank")
+    refs = [r[4].upper() for r in rows]
+    ensure(len(set(refs)) == len(rows), "Repeated bank reference in the batch")
+    for model in (Contribution, BankStatementLine, RentalIncome):
+        existing = await db.scalar(
+            select(model.id).where(func.upper(model.bank_reference).in_(refs)).limit(1)
+        )
+        ensure(not existing, "Reference already exists in a payment or bank register")
+    members = {
+        x.member_number: x
+        for x in await db.scalars(
+            select(Member).where(
+                Member.member_number.in_([r[0] for r in rows]), Member.status == "ACTIVE"
+            )
+        )
+    }
+    results = []
+    for n, (member, day, a, b, ref) in enumerate(rows, 2):
+        person = members.get(member)
+        ensure(person, f"Row {n} requires an existing active member")
+        try:
+            when = date.fromisoformat(day)
+            c = ContributionCreate(
+                member_id=person.id,
+                contribution_date=when,
+                member_amount=a,
+                operating_amount=b,
+                bank_reference=ref,
+                period_label=str(when)[:7],
+            )
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(422, f"Invalid date, amount or reference on row {n}") from exc
+        ensure(person.date_joined <= when <= today(), f"Row {n} falls outside membership history")
+        results.append(c)
+    await check_open(db, min(x.contribution_date for x in results))
+    ensure(
+        sum(x.member_amount + x.operating_amount for x in results) == total,
+        "Control total does not match input",
+    )
+    return results
+
+
+@router.post("/history")
+async def stage(p: Import, db: AsyncSession = session, user: User = maker):
+    await lock(db, exclusive=True)
+    rows = parse(p)
+    items = await validate(db, rows, p.bank, p.control_total)
+    payload = {
+        "bank": str(p.bank),
+        "reference": p.reference,
+        "rows": rows,
+        "total": str(p.control_total),
+        "members": [str(x.member_id) for x in items],
+    }
+    if not p.preview:
+        key = "import/" + p.reference.upper()
+        ensure(
+            not await db.scalar(select(Control.id).where(Control.key == key)),
+            "Batch reference already used",
+        )
+        await record(db, "cutover", user.id, payload, key)
+        await db.commit()
+    return {"count": len(rows), "total": str(p.control_total)}
+
+
+@router.post("/history/{i}")
+async def sign(i: UUID, d: Decision, db: AsyncSession = session, user: User = checker):
+    await lock(db, exclusive=True)
+    batch = await db.get(Control, i)
+    key = "cutover/" + str(i)
+    ensure(
+        batch and batch.kind == "cutover" and batch.author != user.id and d.reason.strip(),
+        "Independent review required",
+    )
+    ensure(
+        not await db.scalar(select(Control.id).where(Control.key == key)), "Batch already decided"
+    )
+    entries = []
+    if d.approve:
+        x = batch.payload
+        officer = await db.get(User, batch.author)
+        ensure(
+            officer.is_active and officer.role == "OFFICER", "Originating officer no longer active"
+        )
+        items = await validate(db, x["rows"], UUID(x["bank"]), Decimal(x["total"]))
+        ensure([str(v.member_id) for v in items] == x["members"], "Member mapping changed")
+        for v in items:
+            c = await contribution_service.record_contribution(db, v, batch.author)
+            c.bank_account_id = UUID(x["bank"])
+            c.schedule_id = await db.scalar(
+                select(ContributionSchedule.id)
+                .where(
+                    ContributionSchedule.period_start_date <= v.contribution_date,
+                    ContributionSchedule.period_end_date >= v.contribution_date,
+                )
+                .order_by(ContributionSchedule.period_start_date.desc())
+                .limit(1)
+            )
+            await contribution_service.verify_contribution(
+                db, c.id, user.id, "History batch " + x["reference"]
+            )
+            entries.append(str(c.journal_entry_id))
+    await record(db, "cutover-decision", user.id, dict(**d.model_dump(), entries=entries), key)
+    await db.commit()
+    return {"posted": len(entries)}
+
+
+@router.get("/health")
+async def diagnostics(
+    db: AsyncSession = session, user: User = Depends(require_role(UserRole.ADMIN, UserRole.AUDITOR))
+):
+    from app.models import AuditLog, JournalEntry
+    from app.services.workflows import assurance
+
+    result = await assurance(db)
+    await db.commit()
+    events = []
+    for kind in ("outlook", "board", "assurance", "routed", "cutover-decision", "close", "policy"):
+        row = await latest(db, kind)
+        events.append([kind, row.created_at.isoformat() if row else None])
+    return {
+        "assurance": result,
+        "events": events,
+        "database": db.get_bind().dialect.name,
+        "journals": await db.scalar(select(func.count(JournalEntry.id))),
+        "audit": await db.scalar(select(func.count(AuditLog.id))),
+    }
+
+
+member = Depends(require_role(UserRole.MEMBER))
+
+
+class Inquiry(BaseModel):
+    kind: str = Field(
+        pattern=r"^(Payment dispute|Profile correction|Membership application|Statement request|Exit inquiry)$"
+    )
+    message: str = Field(min_length=5, max_length=400)
+
+
+@router.post("/inquiry")
+async def submit(p: Inquiry, db: AsyncSession = session, user: User = member):
+    ensure(user.member_id and p.message.strip(), "Linked member required")
+    await lock(db, exclusive=True)
+    items = await db.scalars(
+        select(Control).where(
+            Control.kind == "inquiry", Control.author == user.id, Control.through == today()
+        )
+    )
+    ensure(not any(r.payload["kind"] == p.kind for r in items), "Already submitted today")
+    await record(db, "inquiry", user.id, dict(**p.model_dump(), member=str(user.member_id)))
+    await db.commit()
+    return {"ok": True}
+
+
+@router.get("/inquiry")
+async def inquiries(
+    db: AsyncSession = session,
+    user: User = Depends(require_role(UserRole.MEMBER, UserRole.OFFICER, UserRole.ADMIN)),
+):
+    from app.models import DocumentVault
+    from app.services.arrears_service import arrears_service
+
+    q = select(Control).where(Control.kind == "inquiry")
+    data = {}
+    if user.role == "MEMBER":
+        ensure(user.member_id, "Account has no linked member")
+        q = q.where(
+            Control.author == user.id, Control.payload["member"].as_string() == str(user.member_id)
+        )
+        r = await arrears_service.calculate_member_arrears(db, user.member_id, today())
+        data = {
+            "arrears": str(r.total_arrears),
+            "cycles": r.overdue_cycles_count,
+            "member": str(user.member_id),
+            "documents": list(
+                await db.scalars(
+                    select(DocumentVault.filename).where(
+                        DocumentVault.entity_type == "MEMBER_KYC",
+                        DocumentVault.entity_id == user.member_id,
+                    )
+                )
+            ),
+        }
+    items = list(await db.scalars(q.order_by(Control.created_at.desc()).limit(200)))
+    answers = {
+        r.key: r.payload["reason"]
+        for r in await db.scalars(
+            select(Control).where(Control.key.in_(["response/" + str(x.id) for x in items]))
+        )
+    }
+    return dict(
+        **data,
+        items=[
+            dict(**x.payload, id=x.id, date=x.through, reply=answers.get("response/" + str(x.id)))
+            for x in items
+        ],
+    )
+
+
+class ResponseNote(BaseModel):
+    reason: str = Field(min_length=5, max_length=400)
+
+
+@router.post("/inquiry/{i}")
+async def respond(
+    i: UUID,
+    p: ResponseNote,
+    db: AsyncSession = session,
+    user: User = Depends(require_role(UserRole.ADMIN, UserRole.OFFICER)),
+):
+    await lock(db, exclusive=True)
+    x = await db.get(Control, i)
+    key = "response/" + str(i)
+    ensure(
+        x
+        and x.kind == "inquiry"
+        and not await db.scalar(select(Control.id).where(Control.key == key)),
+        "Request closed or unavailable",
+    )
+    await record(db, "response", user.id, p.model_dump(), key)
+    await db.commit()
+    return {"ok": True}
+
+
+class Outcome(BaseModel):
+    result: str = Field(min_length=4, max_length=300)
+    actual: Decimal = Field(max_digits=15, decimal_places=2)
+
+
+@router.post("/result/{i}")
+async def outcome(i: UUID, p: Outcome, db: AsyncSession = session, user: User = checker):
+    from app.services.trade import accepted, register
+
+    await lock(db, exclusive=True)
+    rows = await register(db)
+    x = rows.get(str(i))
+    key = "result/" + str(i)
+    ensure(
+        x
+        and x in accepted(rows)
+        and x["kind"] == "Decision"
+        and not await db.scalar(select(Control.id).where(Control.key == key)),
+        "Select an open decision",
+    )
+    await record(db, "result", user.id, dict(**p.model_dump(mode="json"), decision=str(i)), key)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.get("/structure")
+async def structure(db: AsyncSession = session, user: User = reader):
+    from app.services.trade import accepted, register, used
+
+    rows = await register(db)
+    valid = accepted(rows)
+    outcomes = {
+        x.payload["decision"]: x.payload
+        for x in await db.scalars(select(Control).where(Control.kind == "result"))
+    }
+    units = []
+    decisions = []
+    for x in valid:
+        if x["kind"] == "Decision":
+            decisions.append(
+                {
+                    "id": x["id"],
+                    "title": x["description"],
+                    "due": x["due"],
+                    "result": outcomes.get(x["id"]),
+                }
+            )
+        if x["kind"] not in ("Department", "Branch"):
+            continue
+        children = {x["id"]} | {
+            y["id"] for y in valid if y["kind"] == "Department" and y["parent"] == x["id"]
+        }
+        budgets = [
+            b
+            for b in valid
+            if b["kind"] == "Budget"
+            and b["parent"] in children
+            and b["effective"] <= str(today()) <= b["due"]
+        ]
+        capacity = sum((Decimal(b["amount"]) for b in budgets), Decimal(0))
+        allocated = sum(
+            (used(rows, b, ["Commitment", "Bill", "Asset"]) for b in budgets), Decimal(0)
+        )
+        units.append(
+            {
+                "id": x["id"],
+                "parent": x["parent"],
+                "kind": x["kind"],
+                "name": x["description"],
+                "budget": str(capacity),
+                "reserved": str(allocated),
+                "available": str(capacity - allocated),
+            }
+        )
+    return {"units": units, "decisions": decisions}

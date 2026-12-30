@@ -38,6 +38,9 @@ class Rules(BaseModel):
     settlement_wait_days: int = Field(default=0, ge=0, le=3650)
     renewal_notice_days: int = Field(default=30, ge=1, le=365)
     strict: bool = False
+    review_access: bool = False
+    identity_evidence: bool = False
+    require_budget: bool = False
     guidance: dict[str, str] = Field(
         default_factory=lambda: {
             "Membership": "Verify identity and obtain a signed application.",

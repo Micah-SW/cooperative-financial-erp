@@ -25,6 +25,8 @@ A self-hosted workspace for cooperatives that manage member savings, rental inco
 
 ## Enterprise desk
 
+[Explore Wanza Cooperative across two years](docs/business/wanza-rehearsal.md). The isolated demo includes 48 members, 12 units, a construction project and 24 archived month ends. [View the floor plan](docs/assets/wanza-floor.png) or [inspect the quarterly cash plan](docs/assets/wanza-liquidity.png).
+
 [Rehearse a purchase and review the accounting map](docs/business/enterprise-desk.md). Officers and treasurers can test budgets, commitments, equipment, invoices and settlements. Daily observations and collection scenarios support planning. The guide describes the pilot limits and remaining release checks.
 
 ## Executive review

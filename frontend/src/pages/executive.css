@@ -259,3 +259,37 @@
   position: absolute;
   top: 156px;
 }
+
+.trace-flow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 18px 0;
+}
+.trace-flow > div {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface);
+}
+.trace-flow > span {
+  color: var(--copper);
+  font-size: 24px;
+}
+.trace-flow > div:nth-child(3) {
+  border-color: var(--copper);
+}
+@media (max-width: 720px) {
+  .trace-flow {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .trace-flow > div {
+    width: 100%;
+  }
+  .trace-flow > span {
+    transform: rotate(90deg);
+  }
+}

@@ -357,6 +357,12 @@ async def worker():
                 await archive_due(db)
                 from app.services.outlook import snapshot
                 await snapshot(db)
+                from app.services.workflows import route_open
+                await route_open(db)
+                await db.commit()
+                from app.services.workflows import assurance
+                await assurance(db)
+                await db.commit()
         except Exception:
             logging.getLogger(__name__).exception("Board archive job failed")
         await asyncio.sleep(900)

@@ -48,7 +48,14 @@ async def sources(db, period):
     from app.services.trade import register, accepted, used
     trade = await register(db)
     tasks = {f"close/{period}/{code}": (name, path) for code, (name, path) in CHECKS.items()}
+    from app.models import Control
+    responses=set(await db.scalars(select(Control.key).where(Control.kind.in_(["response","result"]))))
+    for inquiry in await db.scalars(select(Control).where(Control.kind=="inquiry")):
+        if "response/"+str(inquiry.id) not in responses:
+            tasks[f"inquiry/{inquiry.id}"]=(f"Member request · {inquiry.payload['kind']} · {inquiry.through}","/enterprise")
     for item in accepted(trade):
+        if item["kind"]=="Decision" and item["due"]<=str(today()) and "result/"+item["id"] not in responses:
+            tasks["decision/"+item["id"]]=(f"Decision due · {item['reference']}","/enterprise")
         if item["kind"] in ("Bill","Invoice","Asset") and item["due"] < str(today()) and used(trade,item,["Settlement"]) < Decimal(item["amount"]):
             tasks[f"trade/{item['id']}"] = (f"Overdue {item['kind']} · {item['reference']}", "/enterprise")
     for row in await db.scalars(select(Expense).where(Expense.status == "SUBMITTED")):

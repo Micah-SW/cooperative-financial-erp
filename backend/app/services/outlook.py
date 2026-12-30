@@ -195,7 +195,7 @@ async def sites(db):
         work = [x for x in jobs if x.rental_unit_id == u.id]
         units.append(
             {
-                "site": names.get(u.property_id),
+                "site": names.get(u.property_id),"id":str(u.id),"siteId":str(u.property_id),
                 "unit": u.unit_number,
                 "rent": money(u.monthly_rent),
                 "occupied": u.is_occupied,
@@ -207,7 +207,7 @@ async def sites(db):
         )
     projects = [
         {
-            "name": p.name,
+            "name": p.name, "id":str(p.id),
             "budget": money(p.budget),
             "spent": money(p.spent),
             "remaining": money(p.budget - p.spent),

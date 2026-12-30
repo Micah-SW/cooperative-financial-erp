@@ -1,0 +1,60 @@
+.floor-canvas {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: 38px;
+  gap: 5px;
+  padding: 8px;
+  background: var(--paper);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  overflow: auto;
+  max-height: 580px;
+}
+.floor-canvas button {
+  border-radius: 8px;
+  border: 1px solid var(--hair);
+  font-size: 14px;
+  overflow: auto;
+  min-width: 0;
+  background: var(--surface);
+}
+.floor-canvas .leased {
+  background: color-mix(in srgb, var(--jade) 12%, var(--surface));
+}
+.floor-canvas .repair {
+  background: color-mix(in srgb, var(--copper) 15%, var(--surface));
+}
+.floor-canvas small {
+  justify-content: center;
+  font-size: 11px;
+}
+.floor-canvas button[aria-pressed='true'] {
+  outline: 2px solid var(--link);
+}
+.board-book .cash-week {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+}
+.cash-week i {
+  display: block;
+  height: 6px;
+  border-radius: 0 5px 5px 0;
+  margin: 4px 0;
+}
+.cash-week b {
+  font-weight: 550;
+}
+@media (max-width: 500px) {
+  .floor-canvas {
+    grid-auto-rows: 32px;
+  }
+  .cash-week {
+    gap: 5px;
+  }
+  .floor-canvas small {
+    font-size: 10px;
+  }
+}

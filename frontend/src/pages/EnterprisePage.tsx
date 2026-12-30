@@ -1,3 +1,7 @@
+import InvoiceReader from './InvoiceReader';
+import { Inquiries, Organization, Operations } from './Services';
+import Onboarding from './Onboarding';
+import { FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
 import { useState, useEffect, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { apiGet, apiPost, getErrorMessage } from '../api/client';
@@ -46,6 +50,8 @@ type Data = {
   ops: Record<string, string>;
   sites: {
     units: {
+      id: string;
+      siteId: string;
       site: string;
       unit: string;
       occupied: boolean;
@@ -55,7 +61,14 @@ type Data = {
       open: number;
       inspection?: string;
     }[];
-    projects: { name: string; spent: string; budget: string; remaining: string; late: boolean }[];
+    projects: {
+      id: string;
+      name: string;
+      spent: string;
+      budget: string;
+      remaining: string;
+      late: boolean;
+    }[];
   };
   work: {
     people: { id: string; name: string; role: string }[];
@@ -100,6 +113,7 @@ const links: Record<string, string[]> = {
   Budget: ['Branch', 'Department'],
   Department: ['Branch'],
   Commitment: ['Budget'],
+  Subscription: ['Budget'],
 };
 const field = (name: string, type = 'text', title = name, value?: string) => (
   <label>
@@ -265,7 +279,19 @@ export default function EnterprisePage() {
   const ops = ['ADMIN', 'AUDITOR'].includes(role);
   const drawer = ['CASHIER', 'TREASURER', 'AUDITOR'].includes(role);
   const tabs = [
-    ...(staff ? ['Outlook', 'Register', 'Scenarios', 'Sites', 'Replay'] : []),
+    ...(staff
+      ? [
+          'Outlook',
+          'Register',
+          'Liquidity',
+          'Scenarios',
+          'Sites',
+          'Field work',
+          'Reports',
+          'Replay',
+          'Setup',
+        ]
+      : []),
     ...(drawer ? ['Drawer'] : []),
     'Assignments',
     ...(ops ? ['Operations'] : []),
@@ -390,6 +416,9 @@ export default function EnterprisePage() {
       {!data && !err && <p>Loading workspace…</p>}
       {data && (
         <>
+          {tab === 'Setup' && <Organization role={role} />}
+          {tab === 'Setup' && send && <Inquiries />}
+          {tab === 'Setup' && <Onboarding role={role} banks={data.banks} />}
           {tab === 'Outlook' && <Outlook v={data.view} />}
           {tab === 'Replay' && (
             <>
@@ -417,41 +446,26 @@ export default function EnterprisePage() {
               {role === 'OFFICER' && (
                 <section className="desk-panel">
                   <h2>Submit for independent review</h2>
-                  <details>
-                    <summary>Read a pasted invoice</summary>
-                    <p>Local extraction only. Check the amount and reference against the original.</p>
-                    <textarea
-                      aria-label="Invoice text"
-                      style={{
-                        width: '100%',
-                        padding: 12,
-                        background: 'var(--surface)',
-                        color: 'var(--ink)',
-                      }}
-                      maxLength={20000}
-                      onChange={(e) => {
-                        const s = e.target.value;
-                        fill({
-                          reference:
-                            s.match(
-                              /(?:invoice|bill)\s*(?:no\.?|number|#)?\s*[:#]?\s*([\w./-]+)/i,
-                            )?.[1] || '',
-                          amount:
-                            s
-                              .match(
-                                /(?:^|\n)\s*(?:grand\s+)?total\s*:?\s*(?:ETB|Birr)?\s*([\d,.]+)/i,
-                              )?.[1]
-                              .split(',')
-                              .join('') || '',
-                        });
-                      }}
+                  {['Bill', 'Invoice', 'Asset'].includes(kind) && (
+                    <InvoiceReader
+                      key={version}
+                      fill={fill}
+                      refs={data.rows
+                        .filter((x) => !x.review || x.review.approve)
+                        .map((x) => x.reference.toUpperCase())}
                     />
-                  </details>
+                  )}
                   <form onSubmit={form('', { kind })} key={version}>
                     <div className="book-fields">
                       <label>
                         Record
-                        <select value={kind} onChange={(e) => choose(e.target.value)}>
+                        <select
+                          value={kind}
+                          onChange={(e) => {
+                            choose(e.target.value);
+                            fill({ reference: '', amount: '' });
+                          }}
+                        >
                           {kinds.map((k) => (
                             <option key={k}>{k}</option>
                           ))}
@@ -670,9 +684,13 @@ export default function EnterprisePage() {
               )}
             </>
           )}
+          {tab === 'Liquidity' && <Liquidity />}
+          {tab === 'Reports' && <Questions />}
+          {tab === 'Field work' && <FieldDesk role={role} />}
           {tab === 'Sites' && (
             <>
               <section className="desk-panel">
+                <Plans sites={data.sites} edit={send} />
                 <h2>Unit directory</h2>
                 <p>
                   Select a unit for rent and service history. Inspection dates use typical intervals
@@ -720,6 +738,7 @@ export default function EnterprisePage() {
           )}
           {tab === 'Operations' && (
             <>
+              <Operations />
               <Stats items={data.ops} />
               <p>Latest record dates and data quality checks. MFA counts include all active accounts.</p>
             </>

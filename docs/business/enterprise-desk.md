@@ -13,7 +13,7 @@ Open **Governance & audit → Enterprise desk**. This is a pilot workspace for o
 5. Follow **Trace journal** to see the source, approvers and linked evidence. Use Executive review for the board statements, exception assignment and auditor pack. Legacy operational reports may have narrower coverage.
 6. To correct an eligible posting, propose a full reversal with a new reference, the original amount, the current date and the reason. Reverse settlements first. Both decisions remain visible. Depreciated equipment, opening balances and subscription bills require a separate correction process that is still pending.
 
-A standalone bill or asset can bypass a budget. These are optional planning envelopes. This pilot cannot enforce a company-wide appropriation policy. Trade activity is unallocated. Do not also record the same economic event through expenses, contributions, leases, bank suspense or a manual journal.
+Turn on **Require budget** in the independently approved business rules to require a budget ancestor on new trade bills, equipment, commitments and subscriptions. Subscriptions reserve the scheduled total. Other modules retain their own controls. Trade activity is unallocated. Do not also record the same economic event through expenses, contributions, leases, bank suspense or a manual journal.
 
 ## Posting map
 
@@ -27,7 +27,7 @@ A standalone bill or asset can bypass a budget. These are optional planning enve
 | Pay supplier | 2020 | 1010 | Approved settlement |
 | Collect invoice | 1010 | 1020 | Approved settlement |
 
-Check these reserved account codes before enabling the register on an existing chart. Monthly depreciation starts at the end of the acquisition month. The final charge absorbs any leftover cents above the residual value. Subscriptions propose the next due bill using the original day or the last available day of a shorter month. Review outstanding drafts before locking a period. The invoice reader extracts a possible reference and total from pasted text locally. Confirm both against the original.
+Check these reserved account codes before enabling the register on an existing chart. Monthly depreciation starts at the end of the acquisition month. The final charge absorbs any leftover cents above the residual value. Subscriptions propose the next due bill using the original day or the last available day of a shorter month. Review outstanding drafts before locking a period. The browser can read pasted text and UBL Invoice 2 XML. For XML it checks the ETB line sum and requires the payable and tax-inclusive amounts to match. Confirm the vendor, tax and original evidence manually. This is not a fiscal submission connector.
 
 ## Daily work
 
@@ -44,14 +44,35 @@ The monthly chart omits the opening month and the current incomplete month. Miss
 
 Run **Scenarios** with a collection probability and proposed spend. Each unpaid invoice either arrives in full or is delayed. The same inputs produce the same 1,000 trials. Common shocks, partial receipts and payment dates are outside this calculation. The range describes the assumptions you supplied. Replay shows up to 90 daily observations captured while the archive worker ran. It cannot reconstruct days before activation.
 
+
+## New controls and workspaces
+
+**Setup** displays branches and departments, current budget capacity, upcoming management decisions and their outcomes. Department budgets roll up to the parent branch. Branch accounting is an organizational view inside a single cooperative. The current permission model is company-wide.
+
+**Access review** is an optional business rule. An administrator requests a privileged account change. A different treasurer reviews the details in Setup. The administrator then retries the same request that day. The authorization is single-use and excludes passwords. Confirm separate working administrator and treasurer accounts before enabling it. Deactivation remains available in emergencies.
+
+**Identity evidence** can be required before staff verify a pending application. Members upload documents from their own portal. A reviewer opens the linked files from Executive review → Members. A file's presence does not establish that it is genuine or current. Review it manually. A member can also submit a payment dispute, request a statement or seek a profile correction. A staff reply has no posting authority.
+
+**History import** accepts CSV with member, date, refundable, operating and reference columns. Preview the import using an independent source total. Only active existing members and open periods are supported. The treasurer's approval repeats validation and posts the batch atomically. Do not use this to import an amount already included in opening cash. Use the ordinary controlled correction workflow for an error after posting.
+
+**Routing** assigns new exception items to a named reviewer and sets a due date. The worker considers up to 100 unsaved items per run. Reviewed items stay with their existing owner. Operations shows the latest daily ledger, audit and record-quality checks. The diagnostic export contains aggregate figures. Only administrators and auditors can retrieve it.
+
+**Liquidity** combines approved trade activity, open rent invoices, estimated future rent, approved expenses, outstanding approved settlements and retentions into a 13-week projection. Apply delays, collection and vacancy assumptions, a cash buffer and proposed spend. Upcoming subscription drafts, future dues, unrecorded obligations and unapproved costs are outside this plan. Reserve and liability balances are displayed for consideration. They are not automatically deducted.
+
+**Sites** lets office staff place units on a 12 × 20 schematic grid by property and floor. The system rejects overlaps and stale edits. A survey records physical progress, cost to finish and a certificate reference. The forecast is spending to date plus the estimate to finish. A survey cannot authorize payment.
+
+**Field work** supports a narrowly scoped exchange with a tenant, technician or contractor. Office staff request access against a single active lease, work order or contract. Treasury issues a private 48-hour link. Anyone holding that link can read the request and submit one reply. Verify the recipient outside the application, share it privately and revoke it promptly if misdirected. Replies do not change operational or financial status. On loopback, test links only in another browser on the same computer.
+
+**Reports** supports an explicit vocabulary of metrics and time periods, including “What was revenue last year?” and “Show balance sheet last quarter”. It produces a live ledger answer with a JSON export and print option. Monthly replay reads the saved reports. It does not rebuild an entire historical database. See the [two-year rehearsal](wanza-rehearsal.md).
+
 ## Remaining release work
 
-| Phase | Still required |
+| Phase | What still needs acceptance or implementation |
 | --- | --- |
-| I | Full signed cutover of member, loan and subledger history, granular role grants, branch enforcement, correction workflows, end-to-end document verification and independent recovery drill |
-| II | Reconcile legacy reports, validate matching against real statements, operational alert delivery, missing-data controls and real forecast tracking |
-| III | Spatial floor plans, deeper construction progress and cost modelling, linked decision outcomes, broader organizational replay and document recognition |
-| IV | Isolated external tenant and contractor accounts, dedicated technician and developer tools, configurable workflow transitions, complete onboarding and branch isolation |
-| V | Validate models with representative history, evaluate maintenance predictions by asset category and certify any external connectors. The conversational assistant remains deferred. |
+| I | Full legacy member, loan and subledger cutover, granular permission administration, correction of depreciated or scheduled items, drawer-to-journal reconciliation and deployment-host recovery |
+| II | Reconcile remaining report definitions, validate matching on real bank statements, handle gaps in source history and connect operational alerts to monitored channels |
+| III | Validate scenarios against observed cooperative outcomes, handle scanned documents, expand equipment lifecycle and project change-order controls, support deeper point-in-time replay |
+| IV | Long-lived external identities and authenticated partner accounts, dedicated developer role, full workflow transitions, branch-level access boundaries and commercial multi-organization isolation |
+| V | Validate forecasting and maintenance estimates on representative records, select optimization targets and integrate certified third-party services. The conversational assistant remains deferred. |
 
-Before live use, test large registers, review access, verify reporting in both languages, complete independent security review, restore on the target host and obtain business-owner approval.
+Before live use, test large registers, review access, verify reporting in both languages, complete independent security review, recover the vault and database on the target host and obtain business-owner approval.

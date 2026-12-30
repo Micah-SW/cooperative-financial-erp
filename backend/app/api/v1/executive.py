@@ -292,6 +292,7 @@ async def trace(item: UUID, user: User = reader, db: AsyncSession = session):
         evidence.append(["Bank", row.bank_reference, row.status])
         ids.add(row.id)
     approvals = []
+    connections = []
     if entry.source_type == "TRADE" and entry.source_id:
         from app.services.trade import register
 
@@ -312,6 +313,8 @@ async def trace(item: UUID, user: User = reader, db: AsyncSession = session):
                     evidence.append([link["kind"], link["reference"], link["description"]])
                     if link["review"].get("entry"):
                         ids.add(UUID(link["review"]["entry"]))
+                        if link["review"]["entry"]!=str(item):
+                            connections.append({"id":link["review"]["entry"],"label":link["kind"]+" "+link["reference"]})
     authorization = await db.scalar(select(Control).where(Control.key == f"authorized/{item}"))
     if authorization:
         req = await db.get(Control, UUID(authorization.payload["request"]))
@@ -363,7 +366,7 @@ async def trace(item: UUID, user: User = reader, db: AsyncSession = session):
         documents=documents,
         evidence=evidence,
         approvals=approvals,
-        related=related,
+        related=related,connections=connections,
     )
 
 

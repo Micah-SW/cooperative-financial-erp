@@ -181,6 +181,11 @@ class PortalService:
             raise ValidationError("A different person must review this identity.")
         if kyc.verification_status!="PENDING" or (revision and revision!=(kyc.updated_at or kyc.created_at).isoformat()):
             raise ValidationError("Submission changed or already reviewed. Reload the queue.")
+        from app.services.controls import rules
+        from app.models import DocumentVault
+        if status=="VERIFIED" and (await rules(db)).identity_evidence and not await db.scalar(select(DocumentVault.id).where(DocumentVault.entity_type=="MEMBER_KYC", DocumentVault.entity_id==member_id).limit(1)):
+            from app.core.exceptions import BusinessValidationError
+            raise BusinessValidationError("Upload identity evidence to the member vault before verification.")
         if status=="VERIFIED" and kyc.id_expiry_date and kyc.id_expiry_date<today():
             raise ValidationError("Request a current document before verification.")
         now = datetime.now(UTC)

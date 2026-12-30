@@ -39,6 +39,7 @@ const FundsPage = lazy(() => import('./pages/FundsPage').then((m) => ({ default:
 const FundDetailPage = lazy(() =>
   import('./pages/FundDetailPage').then((m) => ({ default: m.FundDetailPage })),
 );
+const FieldPortal = lazy(()=>import('./pages/FieldPortal'));
 const EnterprisePage = lazy(() => import('./pages/EnterprisePage'));
 const ExecutivePage = lazy(() => import('./pages/ExecutivePage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
@@ -75,6 +76,7 @@ export default function App() {
               >
                 <Routes>
                   {/* Public Authentication Route */}
+                  <Route path="/field" element={<FieldPortal/>} />
                   <Route path="/login" element={<LoginPage />} />
 
                   {/* Authenticated Application Shell Routes */}

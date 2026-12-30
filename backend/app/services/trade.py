@@ -65,9 +65,10 @@ def accepted(rows):
 def used(rows, item, kinds):
     return sum(
         (
-            Decimal(x["amount"])
+            Decimal(x["amount"]) * (x["months"] if x["kind"] == "Subscription" else 1)
             for x in approved_children(rows, item)
-            if x["parent"] == item["id"] and x["kind"] in kinds
+            if x["parent"] == item["id"]
+            and (x["kind"] in kinds or (item["kind"] == "Budget" and x["kind"] == "Subscription"))
         ),
         Decimal(0),
     )

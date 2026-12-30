@@ -1,0 +1,300 @@
+import { useEffect, useState, FormEvent } from 'react';
+import { apiGet, apiPost, getErrorMessage } from '../api/client';
+import { Link } from 'react-router-dom';
+type Batch = {
+  id: string;
+  reference: string;
+  rows: string[][];
+  bank: string;
+  total: string;
+  decision?: { approve: boolean; reason: string; entries: string[] };
+};
+type Data = {
+  requests: { id: string; username: string; request: Record<string, string> }[];
+  review_access: boolean;
+  batches: Batch[];
+  owners: Record<string, string>;
+  categories: string[];
+  routes: Record<string, { owner?: string; days: number }>;
+};
+const template = 'member,date,refundable,operating,reference';
+const fields = (e: FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  const f: Record<string, string> = {};
+  new FormData(e.currentTarget).forEach((v, k) => (f[k] = String(v)));
+  return f;
+};
+export default function Onboarding({
+  role,
+  banks,
+}: {
+  role: string;
+  banks: { id: string; label: string }[];
+}) {
+  const [data, set] = useState<Data>();
+  const [busy, wait] = useState(false);
+  const [err, error] = useState('');
+  const [msg, say] = useState('');
+  const [revision, bump] = useState(0);
+  const [preview, check] = useState(false);
+  const [content, paste] = useState(template + '\n');
+  useEffect(() => {
+    const c = new AbortController();
+    apiGet<Data>('/onboarding', { signal: c.signal })
+      .then(set)
+      .catch((e) => {
+        if (!c.signal.aborted) error(getErrorMessage(e));
+      });
+    return () => c.abort();
+  }, [revision]);
+  async function send(path: string, body: unknown, dry = false) {
+    wait(true);
+    error('');
+    say('');
+    try {
+      const r = await apiPost<{ assigned?: number; count?: number; total?: string; posted?: number }>(
+        '/onboarding/' + path,
+        body,
+        { timeout: 120000 },
+      );
+      check(dry);
+      say(
+        dry
+          ? 'Verified ' +
+              r.count +
+              ' records totalling ETB ' +
+              r.total +
+              '. Check the source and submit for treasury review.'
+          : r.assigned != null
+            ? r.assigned + ' new exceptions assigned.'
+            : r.posted != null
+              ? r.posted + ' contributions posted.'
+              : 'Saved for review.',
+      );
+      if (!dry) bump((i) => i + 1);
+    } catch (e) {
+      check(false);
+      error(getErrorMessage(e));
+    } finally {
+      wait(false);
+    }
+  }
+  const decide = (url: string) => (
+    <form className="book-tools" onSubmit={(e) => send(url, fields(e))}>
+      <select required name="approve" defaultValue="">
+        <option value="">Select decision</option>
+        <option value="false">Decline</option>
+        <option value="true">Approve</option>
+      </select>
+      <input required minLength={3} name="reason" placeholder="Review evidence" />
+      <button disabled={busy}>Record decision</button>
+    </form>
+  );
+  return (
+    <>
+      {err && <p role="alert">{err}</p>}
+      {msg && (
+        <div className="book-note" role="status">
+          {msg}
+        </div>
+      )}
+      {data && (
+        <>
+          <section className="desk-panel">
+            <h2>Organization setup</h2>
+            <p>
+              Review the{' '}
+              <Link className="book-link" to="/executive?tab=Rules">
+                business rules
+              </Link>{' '}
+              and confirm account access. Set up branches and departments in the register before
+              assigning budgets. Reconcile opening payments with the bank before cutover.
+            </p>
+            <div className="book-note">
+              Independent privileged account review · {data.review_access ? 'Enabled' : 'Disabled'}
+            </div>
+            {data.requests.map((r) => (
+              <article className="book-item" key={r.id}>
+                <h3>{r.username}</h3>
+                <p>
+                  {Object.entries(r.request)
+                    .map(([k, v]) => k + ' · ' + String(v))
+                    .join(' / ')}
+                </p>
+                {role === 'TREASURER' && decide('access/' + r.id)}
+              </article>
+            ))}
+          </section>
+          <section className="desk-panel">
+            <h2>Automatic exception ownership</h2>
+            <p>
+              Apply a route to unassigned items now and on each 15-minute worker cycle. Previously
+              reviewed assignments stay in place.
+            </p>
+            {Object.entries(data.routes).map(([k, r]) => (
+              <p key={k}>
+                {k} ·{' '}
+                {r.owner
+                  ? (data.owners[r.owner] || 'Inactive reviewer') + ' · ' + r.days + ' days'
+                  : 'Disabled'}
+              </p>
+            ))}
+            {role === 'ADMIN' && (
+              <form
+                onSubmit={(e) => {
+                  const f = fields(e);
+                  void send('route', { ...f, owner: f.owner || null });
+                }}
+              >
+                <div className="book-fields">
+                  <label>
+                    Trigger
+                    <select name="category">
+                      {data.categories.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Owner
+                    <select name="owner">
+                      <option value="">Disable routing</option>
+                      {Object.entries(data.owners).map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Due in days
+                    <input required name="days" type="number" min={0} max={90} defaultValue="3" />
+                  </label>
+                </div>
+                <div className="book-tools">
+                  <button disabled={busy}>Save and apply</button>
+                </div>
+              </form>
+            )}
+            <Link className="book-link mt-3" to="/executive?tab=Exceptions">
+              Inspect work queue ↗
+            </Link>
+          </section>
+          <section className="desk-panel">
+            <h2>Contribution history</h2>
+            <p>
+              Import up to 100 payments for existing members in an open period. Approved entries post to
+              cash, member liabilities and operating income. Exclude payments already included in opening
+              cash or a bank import.
+            </p>
+            {role === 'OFFICER' && (
+              <form
+                onChange={() => check(false)}
+                onSubmit={(e) => send('history', { ...fields(e), content, preview: !preview }, !preview)}
+              >
+                <div className="book-fields">
+                  <label>
+                    Batch reference
+                    <input required name="reference" />
+                  </label>
+                  <label>
+                    Bank
+                    <select required name="bank">
+                      <option value="">Select account</option>
+                      {banks.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Source total · ETB
+                    <input required type="number" min=".01" step=".01" name="control_total" />
+                  </label>
+                  <label>
+                    CSV file
+                    <input
+                      type="file"
+                      accept=".csv"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          if (f.size > 50000) {
+                            error('Choose a CSV below 50 KB');
+                            paste('');
+                            return;
+                          }
+                          paste(await f.text());
+                          check(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                <textarea
+                  aria-label="Contribution data"
+                  required
+                  rows={6}
+                  className="w-full border p-3 rounded-lg bg-transparent"
+                  value={content}
+                  onChange={(e) => paste(e.target.value)}
+                />
+                <div className="book-tools">
+                  <button disabled={busy}>{preview ? 'Submit for review' : 'Validate batch'}</button>
+                  <a
+                    download="contributions.csv"
+                    href={'data:text/csv,' + encodeURIComponent(template + '\n')}
+                  >
+                    CSV template
+                  </a>
+                </div>
+              </form>
+            )}
+            {data.batches.map((b) => (
+              <details key={b.id}>
+                <summary>
+                  {b.reference} · {b.rows.length} records · ETB {b.total} ·{' '}
+                  {b.decision ? (b.decision.approve ? 'Posted' : 'Declined') : 'Pending'}
+                </summary>
+                <p>{banks.find((x) => x.id === b.bank)?.label || b.bank}</p>
+                <div className="book-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        {template.split(',').map((x) => (
+                          <th key={x}>{x}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {b.rows.map((r, i) => (
+                        <tr key={i}>
+                          {r.map((x, k) => (
+                            <td key={k}>{x}</td>
+                          ))}
+                          {b.decision?.entries[i] && (
+                            <td>
+                              <Link to={'/executive?tab=Trace&entry=' + b.decision.entries[i]}>
+                                Trace ↗
+                              </Link>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {b.decision ? (
+                  <p>{b.decision.reason}</p>
+                ) : (
+                  role === 'TREASURER' && decide('history/' + b.id)
+                )}
+              </details>
+            ))}
+          </section>
+        </>
+      )}
+    </>
+  );
+}

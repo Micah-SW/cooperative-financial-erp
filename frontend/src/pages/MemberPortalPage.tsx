@@ -1,3 +1,4 @@
+import {Inquiries} from './Services'
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Award,
@@ -379,6 +380,7 @@ export const MemberPortalPage: React.FC = () => {
         </div>
       </div>
 
+      {user?.role==='MEMBER'&&<Inquiries personal/>}
       {/* Member Passbook Transaction Ledger */}
       <div className="bg-white dark:bg-[#0f172a] rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">

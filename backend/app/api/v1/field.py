@@ -1,0 +1,461 @@
+"""Time-limited field requests and reviewed operational plans."""
+
+import hashlib
+import secrets
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.enterprise import checker, dispatch, ensure, inbox_reader, reader, session
+from app.models import (
+    ContractorContract,
+    Control,
+    Lease,
+    MaintenanceWorkOrder,
+    Project,
+    ProjectMilestone,
+    RentalUnit,
+    RentInvoice,
+    User,
+)
+from app.services.controls import lock, record, today
+from app.services.planning import liquidity
+
+router = APIRouter()
+
+
+class Plan(BaseModel):
+    delay: int = Field(ge=0, le=90, default=0)
+    collection: int = Field(ge=0, le=100, default=95)
+    vacancy: int = Field(ge=0, le=100, default=0)
+    extra: Decimal = Field(ge=0, decimal_places=2, max_digits=15, default=Decimal(0))
+    buffer: Decimal = Field(ge=0, decimal_places=2, max_digits=15, default=Decimal(0))
+
+
+@router.post("/liquidity")
+async def forecast(p: Plan, db: AsyncSession = session, user: User = reader):
+    return await liquidity(db, **p.model_dump())
+
+
+class Request(BaseModel):
+    kind: Literal["Tenant", "Contractor", "Technician"]
+    target: UUID
+    subject: str = Field(min_length=4, max_length=150)
+
+
+def active(x):
+    if isinstance(x, MaintenanceWorkOrder):
+        return x.status in ("REPORTED", "APPROVED", "IN_PROGRESS")
+    if isinstance(x, Lease):
+        return (
+            x.status == "ACTIVE"
+            and x.lease_start <= today()
+            and (not x.lease_end or x.lease_end >= today())
+        )
+    return x and x.status == "ACTIVE"
+
+
+def reference(x):
+    if isinstance(x, Lease):
+        return x.lease_number
+    if isinstance(x, MaintenanceWorkOrder):
+        return x.work_order_number
+    return x.contract_number
+
+
+models = {"Tenant": Lease, "Contractor": ContractorContract, "Technician": MaintenanceWorkOrder}
+
+
+async def source(db, p):
+    x = await db.get(models[p.kind], p.target)
+    ensure(x and active(x), "This item is no longer active")
+    return x
+
+
+async def event(db, i, code):
+    return await db.scalar(select(Control).where(Control.key == f"field-{code}-{i}"))
+
+
+@router.get("/requests")
+async def queue(db: AsyncSession = session, user: User = reader):
+    options = []
+    for kind, model in models.items():
+        for x in await db.scalars(select(model)):
+            if active(x):
+                options.append({"kind": kind, "target": str(x.id), "label": reference(x)})
+    items = []
+    events = {
+        x.key: x
+        for x in await db.scalars(
+            select(Control).where(
+                Control.kind.in_(["field-issue", "field-revoke", "field-answer", "field-close"])
+            )
+        )
+    }
+    for x in await db.scalars(
+        select(Control).where(Control.kind == "field").order_by(Control.created_at.desc())
+    ):
+        issue, revoked, answer, close = [
+            events.get(f"field-{code}-{x.id}") for code in ("issue", "revoke", "answer", "close")
+        ]
+        expires = issue.payload["expires"] if issue else None
+        state = (
+            "Closed"
+            if close
+            else "Replied"
+            if answer
+            else "Revoked"
+            if revoked
+            else "Pending"
+            if not issue
+            else "Expired"
+            if datetime.fromisoformat(expires) <= datetime.now(UTC)
+            else "Issued"
+        )
+        items.append(
+            dict(
+                id=x.id,
+                **x.payload,
+                own=x.author == user.id,
+                status=state,
+                expires=expires,
+                reply=answer.payload["text"] if answer else None,
+                outcome=close.payload["text"] if close else None,
+            )
+        )
+    return {"options": options, "items": items}
+
+
+@router.post("/requests")
+async def request(p: Request, db: AsyncSession = session, user: User = dispatch):
+    x = await source(db, p)
+    item = await record(
+        db, "field", user.id, dict(**p.model_dump(mode="json"), reference=reference(x))
+    )
+    key = str(item.id)
+    await db.commit()
+    return {"id": key}
+
+
+@router.post("/issue/{i}")
+async def issue(i: UUID, response: Response, db: AsyncSession = session, user: User = checker):
+    await lock(db, exclusive=True)
+    item = await db.get(Control, i)
+    ensure(
+        item
+        and item.kind == "field"
+        and item.author != user.id
+        and not await event(db, i, "issue")
+        and not await event(db, i, "revoke"),
+        "Request unavailable",
+    )
+    await source(db, Request.model_validate(item.payload))
+    token = secrets.token_urlsafe(32)
+    expires = (datetime.now(UTC) + timedelta(hours=48)).isoformat()
+    await record(
+        db,
+        "field-issue",
+        user.id,
+        {"digest": hashlib.sha256(token.encode()).hexdigest(), "expires": expires},
+        f"field-issue-{i}",
+    )
+    await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"token": token}
+
+
+class Text(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    text: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/resolve/{i}")
+async def resolve(i: UUID, p: Text, db: AsyncSession = session, user: User = reader):
+    ensure(user.role != "AUDITOR", "Read-only role")
+    await lock(db, exclusive=True)
+    item = await db.get(Control, i)
+    ensure(
+        item
+        and item.kind == "field"
+        and not await event(db, i, "revoke")
+        and not await event(db, i, "close"),
+        "Request unavailable",
+    )
+    code = "close" if await event(db, i, "answer") else "revoke"
+    await record(db, "field-" + code, user.id, p.model_dump(), f"field-{code}-{i}")
+    await db.commit()
+    return {"ok": True}
+
+
+class Access(BaseModel):
+    id: UUID
+    token: str = Field(min_length=43, max_length=43)
+    reply: Text | None = None
+
+
+@router.post("/access")
+async def access(p: Access, response: Response, db: AsyncSession = session):
+    response.headers["Cache-Control"] = "no-store"
+    if p.reply:
+        await lock(db, exclusive=True)
+    issued = await event(db, p.id, "issue")
+    if (
+        not issued
+        or not secrets.compare_digest(
+            issued.payload["digest"], hashlib.sha256(p.token.encode()).hexdigest()
+        )
+        or datetime.fromisoformat(issued.payload["expires"]) <= datetime.now(UTC)
+        or await event(db, p.id, "revoke")
+        or await event(db, p.id, "answer")
+    ):
+        raise HTTPException(404, "Request unavailable")
+    item = await db.get(Control, p.id)
+    issuer = await db.get(User, issued.author)
+    author = await db.get(User, item.author)
+    ensure(
+        issuer.is_active
+        and issuer.role == "TREASURER"
+        and author.is_active
+        and author.role in ("ADMIN", "OFFICER"),
+        "Request unavailable",
+    )
+    req = Request.model_validate(item.payload)
+    x = await source(db, req)
+    if p.reply:
+        await record(db, "field-answer", None, p.reply.model_dump(), f"field-answer-{p.id}")
+        await db.commit()
+        return {"ok": True}
+    if req.kind == "Tenant":
+        lines = [
+            [r.invoice_number, str(r.due_date), str(r.rent_amount - r.paid_amount)]
+            for r in await db.scalars(
+                select(RentInvoice)
+                .where(
+                    RentInvoice.lease_id == x.id,
+                    RentInvoice.status.in_(["OVERDUE", "ISSUED", "PARTIALLY_PAID"]),
+                )
+                .order_by(RentInvoice.due_date)
+            )
+        ]
+    elif req.kind == "Contractor":
+        lines = [
+            [r.title, r.status, str(r.net_payable_amount)]
+            for r in await db.scalars(
+                select(ProjectMilestone)
+                .where(ProjectMilestone.contract_id == x.id)
+                .order_by(ProjectMilestone.milestone_number)
+            )
+        ]
+    else:
+        unit = await db.get(RentalUnit, x.rental_unit_id) if x.rental_unit_id else None
+        lines = [[unit.unit_number if unit else "Common area", x.category, x.priority, x.status]]
+    return {"kind": req.kind, "reference": reference(x), "subject": req.subject, "lines": lines}
+
+
+class Placement(BaseModel):
+    floor: str = Field(min_length=1, max_length=24)
+    column: int = Field(ge=1, le=12)
+    row: int = Field(ge=1, le=20)
+    width: int = Field(ge=1, le=12)
+    height: int = Field(ge=1, le=20)
+    version: UUID | None = None
+
+
+async def layout(db):
+    latest = {}
+    for x in await db.scalars(
+        select(Control).where(Control.kind == "unit-plan").order_by(Control.created_at.desc())
+    ):
+        latest.setdefault(x.payload["unit"], dict(**x.payload, version=str(x.id)))
+    return latest
+
+
+@router.post("/units/{i}")
+async def place(i: UUID, p: Placement, db: AsyncSession = session, user: User = dispatch):
+    await lock(db, exclusive=True)
+    u = await db.get(RentalUnit, i)
+    ensure(
+        u and p.column + p.width <= 13 and p.row + p.height <= 21 and p.floor.strip(),
+        "Outside the floor grid",
+    )
+    plans = await layout(db)
+    ensure(
+        plans.get(str(i), {}).get("version") == (str(p.version) if p.version else None),
+        "Plan changed. Refresh before saving.",
+    )
+    for k, v in plans.items():
+        if k == str(i) or v["site"] != str(u.property_id) or v["floor"] != p.floor.strip():
+            continue
+        ensure(
+            p.column + p.width <= v["column"]
+            or v["column"] + v["width"] <= p.column
+            or p.row + p.height <= v["row"]
+            or v["row"] + v["height"] <= p.row,
+            "Another unit occupies this space",
+        )
+    await record(
+        db,
+        "unit-plan",
+        user.id,
+        dict(
+            **p.model_dump(exclude={"version", "floor"}),
+            floor=p.floor.strip(),
+            unit=str(i),
+            site=str(u.property_id),
+        ),
+    )
+    await db.commit()
+    return {"ok": True}
+
+
+class Survey(BaseModel):
+    percent: Decimal = Field(ge=0, le=100, decimal_places=2)
+    remaining: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    certificate: str = Field(min_length=3, max_length=100)
+
+
+@router.post("/survey/{i}")
+async def survey(i: UUID, p: Survey, db: AsyncSession = session, user: User = dispatch):
+    await lock(db, exclusive=True)
+    project = await db.get(Project, i)
+    ensure(project, "Missing project")
+    await record(
+        db,
+        "survey",
+        user.id,
+        dict(
+            **p.model_dump(mode="json"),
+            project=str(i),
+            budget=str(project.budget),
+            spent=str(project.spent),
+        ),
+    )
+    await db.commit()
+    return {"ok": True}
+
+
+@router.get("/plans")
+async def plans(db: AsyncSession = session, user: User = reader):
+    rows = []
+    for s in await db.scalars(
+        select(Control).where(Control.kind == "survey").order_by(Control.created_at.desc())
+    ):
+        x = s.payload
+        earned = Decimal(x["budget"]) * Decimal(x["percent"]) / 100
+        rows.append(
+            dict(
+                **x,
+                date=str(s.through),
+                variance=f"{earned - Decimal(x['spent']):.2f}",
+                forecast=str(Decimal(x["spent"]) + Decimal(x["remaining"])),
+            )
+        )
+    return {"layout": await layout(db), "surveys": rows}
+
+
+class Question(BaseModel):
+    text: str = Field(min_length=3, max_length=160)
+
+
+@router.post("/report")
+async def ask(q: Question, db: AsyncSession = session, user: User = reader):
+    import re
+    from calendar import monthrange
+    from datetime import date
+
+    from app.services.board import report
+    from app.services.trade import month
+
+    text = q.text.lower().strip().rstrip("?")
+    day = today()
+    m = re.fullmatch(
+        r"(?:show |what was |what is |give me |how much was )?(?:the )?(revenue|expenses|cash flow|balance sheet|income statement|closing cash|net result|surplus|assets|liabilities)(?: in| for| at)? (this month|last month|this year|last year|last quarter|[12][0-9]{3}-(?:0[1-9]|1[0-2]))",
+        text,
+    )
+    ensure(m, "Choose a supported metric and period from the examples.")
+    metric, period = m.groups()
+    end = day
+    if period.endswith("year"):
+        start = date(day.year - int(period == "last year"), 1, 1)
+        if period == "last year":
+            end = start.replace(month=12, day=31)
+    else:
+        if period == "last quarter":
+            y, k = divmod(month(day) // 3 * 3 - 3, 12)
+            start = date(y, k + 1, 1)
+            end = date(y, k + 3, monthrange(y, k + 3)[1])
+        else:
+            start = day.replace(day=1)
+            if period == "last month":
+                start = (start - timedelta(days=1)).replace(day=1)
+            if "-" in period:
+                start = date.fromisoformat(period + "-01")
+            ensure(start <= day, "Choose a past or current period")
+            end = min(day, start.replace(day=monthrange(start.year, start.month)[1]))
+    book = await report(db, start, end)
+    statements = book["statements"]
+    name = {
+        "cash flow": "Cash flow · 1010",
+        "income statement": "Income statement",
+        "balance sheet": "Balance sheet",
+    }.get(metric)
+    if name:
+        lines = statements[name]
+    elif metric in ("revenue", "expenses", "liabilities"):
+        lines = [
+            row
+            for group in statements.values()
+            for row in group
+            if not row[0] and row[1].lower() == metric
+        ]
+    else:
+        lines = [
+            [
+                "",
+                metric.title(),
+                "",
+                book["summary"]["Net result" if metric == "surplus" else metric.capitalize()],
+            ]
+        ]
+    return {
+        "from": str(start),
+        "to": str(end),
+        "lines": lines,
+        "summary": book["narrative"],
+        "balanced": book["balanced"],
+    }
+
+
+@router.get("/timeline")
+async def timeline(db: AsyncSession = session, user: User = reader):
+    return [
+        dict(
+            period=str(x.through)[:7],
+            **x.payload["summary"],
+            balanced=x.payload["balanced"],
+            narrative=x.payload["narrative"],
+            operations=x.payload["operations"],
+            movements=x.payload["movements"],
+            decisions=x.payload["decisions"],
+        )
+        for x in await db.scalars(
+            select(Control)
+            .where(Control.kind == "board", Control.key.like("Month/%"))
+            .order_by(Control.through.desc())
+            .limit(60)
+        )
+    ]
+
+
+@router.get("/company")
+async def company(db: AsyncSession = session, user: User = inbox_reader):
+    from app.services.controls import latest
+
+    row = await latest(db, "simulation")
+    return {"simulation": bool(row)}

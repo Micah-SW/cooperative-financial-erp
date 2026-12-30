@@ -118,10 +118,25 @@ async def validate(db, p, rows):
         "Depreciation": ["Asset"],
         "Department": ["Branch"],
         "Commitment": ["Budget"],
+        "Subscription": ["Budget"],
         "Bill": ["Subscription", "Commitment", "Budget"],
         "Asset": ["Budget", "Commitment"],
         "Budget": ["Department", "Branch"],
     }
+    from app.services.controls import rules
+
+    if (
+        p.kind in ("Bill", "Asset", "Commitment", "Subscription")
+        and (await rules(db)).require_budget
+    ):
+        ensure(p.parent, "An approved budget or budgeted commitment is required")
+        ancestor = rows.get(str(p.parent))
+        while ancestor and ancestor["kind"] != "Budget":
+            ancestor = rows.get(ancestor["parent"])
+        ensure(
+            ancestor and ancestor["effective"] <= str(p.effective) <= ancestor["due"],
+            "Outside approved budget",
+        )
     if not p.parent:
         ensure(
             p.kind not in ("Settlement", "Depreciation", "Department", "Reversal"),
@@ -163,7 +178,15 @@ async def validate(db, p, rows):
         if x["kind"] == "Budget":
             ensure(str(p.effective) <= x["due"], "Outside budget window")
         kinds = ["Settlement"] if p.kind == "Settlement" else ["Commitment", "Bill", "Asset"]
-        ensure(used(rows, x, kinds) + p.amount <= Decimal(x["amount"]), "Exceeds available amount")
+        amount = p.amount * p.months if p.kind == "Subscription" else p.amount
+        if p.kind == "Subscription":
+            from app.services.trade import month
+
+            ensure(
+                month(p.effective) + p.months - 1 <= month(date.fromisoformat(x["due"])),
+                "Subscription exceeds budget period",
+            )
+        ensure(used(rows, x, kinds) + amount <= Decimal(x["amount"]), "Exceeds available amount")
 
 
 @router.get("")

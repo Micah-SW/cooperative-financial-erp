@@ -150,7 +150,7 @@ class ContributionService:
         # Dr 1010 Bank / Cash Control (total)
         # Cr 2010 Member Refundable Control (member_amount, tagged with member_id)
         # Cr 4010 Operating Contribution Income (operating_amount)
-        lines = [JournalLineInput(account_code="1010", debit=contrib.total_amount,
+        lines = [JournalLineInput(account_code="1010", bank_account_id=contrib.bank_account_id, debit=contrib.total_amount,
                                   credit=Decimal("0.00"), description="Bank deposit")]
         if contrib.member_amount:
             lines.append(JournalLineInput(account_code="2010", debit=Decimal("0.00"), credit=contrib.member_amount,

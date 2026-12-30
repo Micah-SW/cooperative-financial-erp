@@ -22,6 +22,7 @@ from app.core.pagination import PaginatedResult
 from app.models.user import User
 from app.schemas.user import UserCreate, UserResponse, UserUpdate
 from app.services.auth_service import auth_service
+from app.services.workflows import authorize_account
 
 router = APIRouter()
 
@@ -53,6 +54,7 @@ async def create_user(
 ) -> UserResponse:
     """Create a new system user (ADMIN only)."""
     client_ip = request.client.host if request.client else None
+    await authorize_account(db,admin_user,payload)
     user = await auth_service.create_user(
         db,
         data=payload,
@@ -85,6 +87,7 @@ async def update_user(
 ) -> UserResponse:
     """Update user information (ADMIN only)."""
     client_ip = request.client.host if request.client else None
+    await authorize_account(db,admin_user,payload,user_id)
     user = await auth_service.update_user(
         db,
         user_id=user_id,

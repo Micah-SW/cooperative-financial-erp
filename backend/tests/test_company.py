@@ -1,0 +1,195 @@
+from datetime import date
+
+import pytest
+
+from app.services.outlook import observe
+from app.services.trade import register
+from tests.company_fixture import populate
+
+
+@pytest.mark.asyncio
+async def test_fixture(db_session):
+    result = await populate(db_session, "TestingSample42!", date(2025, 4, 1), months=3, size=32)
+    assert result["members"] == 32 and result["rentals"] == 28
+    v = await observe(db_session, await register(db_session))
+    assert result["cash"].replace(",", "") == v["cash"]
+    with pytest.raises(RuntimeError, match="empty"):
+        await populate(db_session, "TestingSample42!", date(2025, 4, 1))
+
+
+@pytest.mark.asyncio
+async def test_workspace(
+    db_session, client, officer_headers, treasurer_headers, member_headers, auditor_headers
+):
+    from app.services.controls import today
+
+    root = "/api/v1/field/"
+    await populate(db_session, "TestingSample42!", today(), months=3, size=32)
+
+    async def post(url, data, h=officer_headers, status=200):
+        r = await client.post(root + url, headers=h, json=data)
+        assert r.status_code == status, r.text
+        return r.json()
+
+    assert len((await post("liquidity", {}))["weeks"]) == 13
+    await post("liquidity", {}, member_headers, 403)
+    for name in [
+        "net result",
+        "assets",
+        "liabilities",
+        "balance sheet",
+        "cash flow",
+        "revenue",
+        "expenses",
+        "surplus",
+    ]:
+        assert (await post("report", {"text": "Show " + name + " last month"}))["lines"]
+    await post("report", {"text": "make a payment"}, status=409)
+    assert len((await client.get(root + "timeline", headers=auditor_headers)).json()) == 3
+    plans = (await client.get(root + "plans", headers=officer_headers)).json()
+    a, b = list(plans["layout"])[:2]
+    layout = {"floor": "new", "row": 1, "column": 1, "width": 3, "height": 3}
+    await post("units/" + a, dict(**layout, version=plans["layout"][a]["version"]))
+    await post("units/" + b, dict(**layout, version=plans["layout"][b]["version"]), status=409)
+    await post("units/" + a, dict(**layout, version=plans["layout"][a]["version"]), status=409)
+    q = (await client.get(root + "requests", headers=officer_headers)).json()
+    for kind in ["Tenant", "Contractor", "Technician"]:
+        opt = next(x for x in q["options"] if x["kind"] == kind)
+        ticket = await post("requests", dict(**opt, subject="Send an update"))
+        key = ticket["id"]
+        await post("issue/" + key, {}, officer_headers, 403)
+        secret = await post("issue/" + key, {}, treasurer_headers)
+        cred = dict(**ticket, **secret)
+        await post("access", {"id": key, "token": "x" * 43}, {}, 404)
+        page = await post("access", cred, {})
+        assert page["kind"] == kind and "target" not in page
+        if kind != "Contractor":
+            await post("access", dict(**cred, reply={"text": "Request complete"}), {})
+        await post("resolve/" + key, {"text": "reviewed"})
+        await post("access", cred, {}, 404)
+    assert (await client.get(root + "requests", headers=member_headers)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_history_and_route(
+    db_session, client, officer_headers, treasurer_headers, admin_headers, member_headers
+):
+    from sqlalchemy import select
+
+    from app.models import BankAccount, Contribution, Control, Review
+    from app.services.controls import today
+
+    await populate(db_session, "TestingSample42!", today(), months=2, size=32)
+    url = "/api/v1/onboarding"
+    assert (await client.get(url, headers=member_headers)).status_code == 403
+    bank = str(await db_session.scalar(select(BankAccount.id)))
+    body = {
+        "reference": "CSV-01",
+        "bank": bank,
+        "control_total": "350.00",
+        "content": f"member,date,refundable,operating,reference\nSIM-0001,{today()},300.00,50,HISTORY-01",
+    }
+    r = await client.post(url + "/history", headers=officer_headers, json=body)
+    assert r.status_code == 200, r.text
+    assert not await db_session.scalar(select(Control.id).where(Control.kind == "cutover"))
+    body["preview"] = False
+    r = await client.post(url + "/history", headers=officer_headers, json=body)
+    assert r.status_code == 200, r.text
+    state = (await client.get(url, headers=treasurer_headers)).json()
+    key = state["batches"][0]["id"]
+    for h, status in [(officer_headers, 403), (treasurer_headers, 200), (treasurer_headers, 409)]:
+        r = await client.post(
+            url + "/history/" + key,
+            headers=h,
+            json={"approve": True, "reason": "Verified source totals"},
+        )
+        assert r.status_code == status, r.text
+    c = await db_session.scalar(
+        select(Contribution).where(Contribution.bank_reference == "HISTORY-01")
+    )
+    assert c.receipt_number and c.journal_entry_id and str(c.bank_account_id) == bank
+    r = await client.post(
+        url + "/history", headers=officer_headers, json=dict(body, reference="CSV-02")
+    )
+    assert r.status_code == 409
+    d = {"category": "rent", "owner": next(iter(state["owners"])), "days": 5}
+    for n in (2, 0):
+        r = await client.post(url + "/route", headers=admin_headers, json=d)
+        assert r.status_code == 200, r.text
+        assert r.json()["assigned"] == n + int(n > 0)
+    assert await db_session.scalar(select(Review.id))
+    health = await client.get(url + "/health", headers=admin_headers)
+    assert health.status_code == 200, health.text
+    assert health.json()["assurance"]["checks"]["journal_equilibrium"] == "PASS"
+    assert (await client.get(url + "/health", headers=officer_headers)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_account_approval(db_session, client, admin_headers, treasurer_headers, admin_user):
+    from app.services.controls import Rules, record
+
+    await record(
+        db_session,
+        "policy",
+        admin_user.id,
+        {"rules": Rules(review_access=True).model_dump(mode="json")},
+    )
+    await db_session.commit()
+    data = {
+        "username": "newstaff",
+        "email": "new@example.org",
+        "role": "OFFICER",
+        "full_name": "New staff",
+        "password": "Test-Wanza!12345678",
+    }
+    url = "/api/v1/users"
+    r = await client.post(url, headers=admin_headers, json=data)
+    assert r.status_code == 409, r.text
+    state = (await client.get("/api/v1/onboarding", headers=treasurer_headers)).json()
+    assert data["password"] not in str(state)
+    decision = "/api/v1/onboarding/access/" + state["requests"][0]["id"]
+    r = await client.post(
+        decision, headers=treasurer_headers, json={"approve": True, "reason": "Interview passed"}
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(url, headers=admin_headers, json=dict(data, role="ADMIN"))
+    assert r.status_code == 409
+    r = await client.post(url, headers=admin_headers, json=data)
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.asyncio
+async def test_member_inquiries(
+    db_session, client, member_user, member_headers, officer_headers, admin_user
+):
+    from app.models import Member
+    from app.services.controls import today
+
+    m = Member(
+        member_number="CASE01",
+        phone="0900000000",
+        full_name="Demo applicant",
+        date_joined=today(),
+        created_by=admin_user.id,
+    )
+    db_session.add(m)
+    await db_session.flush()
+    member_user.member_id = m.id
+    await db_session.commit()
+    url = "/api/v1/onboarding/inquiry"
+    r = await client.post(
+        url,
+        headers=member_headers,
+        json={"kind": "Statement request", "message": "Please check receipt 14"},
+    )
+    assert r.status_code == 200, r.text
+    r = await client.get(url, headers=member_headers)
+    assert r.status_code == 200, r.text
+    key = r.json()["items"][0]["id"]
+    r = await client.post(
+        url + "/" + key, headers=officer_headers, json={"reason": "Receipt reviewed"}
+    )
+    assert r.status_code == 200
+    assert (await client.get(url, headers=member_headers)).json()["items"][0][
+        "reply"
+    ] == "Receipt reviewed"

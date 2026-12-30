@@ -59,6 +59,7 @@ type Trace = {
   evidence: Rows;
   approvals: Rows;
   related: string[];
+  connections?: { id: string; label: string }[];
 };
 type Entry = { id: string; title: string; source: string; date: string };
 const root = '/executive';
@@ -372,6 +373,33 @@ function Journal({ state }: { state: State }) {
             <p>
               {t.author} · {t.posted} · {t.id}
             </p>
+            <div className="trace-flow">
+              <div>
+                {t.evidence.map((row, i) => (
+                  <p key={i}>
+                    {row[0]} · {row[1]}
+                  </p>
+                ))}
+              </div>
+              <span aria-hidden="true">→</span>
+              <div>
+                <strong>{t.source}</strong>
+                <small>{t.approvals.length} approval records</small>
+              </div>
+              <span aria-hidden="true">→</span>
+              <div>
+                {t.lines.map((row, i) => (
+                  <p key={i}>
+                    {row[0]} · {row[1]}
+                  </p>
+                ))}
+              </div>
+            </div>
+            {t.connections?.map((c) => (
+              <button key={c.id} className="book-link" onClick={() => update('entry', c.id)}>
+                {c.label} ↗
+              </button>
+            ))}
             {t.related.map((r) => (
               <button className="book-link" key={r} onClick={() => update('entry', r)}>
                 Reversal pair · {r}
@@ -823,6 +851,39 @@ export default function ExecutivePage() {
   );
 }
 
+function IdentityEvidence({ member }: { member: string }) {
+  const [files, setFiles] = useState<{ id: string; filename: string }[]>();
+  const [error, fail] = useState('');
+  return (
+    <div className="book-tools">
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            fail('');
+            setFiles(
+              await apiGet<{ id: string; filename: string }[]>('/vault/entity/MEMBER_KYC/' + member),
+            );
+          } catch (e) {
+            fail(getErrorMessage(e));
+          }
+        }}
+      >
+        Check identity evidence
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {files?.length === 0 && <small>No document attached</small>}
+      {files?.map((f) => (
+        <FileButton
+          key={f.id}
+          name={f.filename}
+          label={f.filename}
+          url={'/vault/' + f.id + '/download'}
+        />
+      ))}
+    </div>
+  );
+}
 type PendingIdentity = {
   member: string;
   number: string;
@@ -919,6 +980,7 @@ function MemberOperations({ state }: { state: State }) {
               </summary>
               <Link to={'/members/' + person.member}>Member record ↗</Link> · Expires{' '}
               {person.expiry || 'Unknown'}
+              <IdentityEvidence member={person.member} />
               <form className="book-tools" onSubmit={(e) => decide(e, person)}>
                 <select aria-label="Decision" name="verification_status" required defaultValue="">
                   <option value="">Choose decision</option>

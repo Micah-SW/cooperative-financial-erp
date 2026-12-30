@@ -1,3 +1,4 @@
+import { apiGet } from '../../api/client';
 import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
@@ -7,6 +8,8 @@ import { GlobalSearchModal } from '../ui/GlobalSearchModal';
 import { useLanguage } from '../../context/LanguageContext';
 
 export const Layout: React.FC = () => {
+  const [sandbox,setSandbox] = useState(location.port === '47593');
+  useEffect(()=>{if(location.port==='47593')return; const c=new AbortController();apiGet<{simulation:unknown}>('/field/company',{signal:c.signal}).then(r=>setSandbox(Boolean(r.simulation))).catch(()=>{}); return ()=>c.abort()},[]);
   const [marble, setMarble] = useState(() => localStorage.getItem('coop_finish') !== 'classic');
   const toggleFinish = () => {
     localStorage.setItem('coop_finish', marble ? 'classic' : 'marble');
@@ -94,6 +97,7 @@ export const Layout: React.FC = () => {
                   : 'Connection lost. Check recent entries after reconnecting before submitting again.'}
               </p>
             )}
+            {sandbox&&<div role="note" className="book-note mb-4">Wanza · Simulated company · Fictional records only</div>}
             <Outlet />
           </div>
         </main>

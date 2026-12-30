@@ -1,0 +1,246 @@
+import { useEffect, useState, FormEvent } from 'react';
+import { apiGet, apiPost, getErrorMessage } from '../api/client';
+import { Link } from 'react-router-dom';
+import './executive.css';
+function useList<T>(name: string) {
+  const [data, set] = useState<T>();
+  const [err, error] = useState('');
+  const [busy, wait] = useState(false);
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    const c = new AbortController();
+    apiGet<T>('/onboarding/' + name, { signal: c.signal, timeout: 60000 })
+      .then(set)
+      .catch((e) => {
+        if (!c.signal.aborted) error(getErrorMessage(e));
+      });
+    return () => c.abort();
+  }, [name, revision]);
+  async function post(e: FormEvent<HTMLFormElement>, path: string, doc = false) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    wait(true);
+    error('');
+    try {
+      const f = new FormData(form);
+      const body: Record<string, string> = {};
+      f.forEach((v, k) => (body[k] = String(v)));
+      await apiPost(
+        path,
+        doc ? f : body,
+        doc ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined,
+      );
+      form.reset();
+      refresh((x) => x + 1);
+    } catch (e) {
+      error(getErrorMessage(e));
+    } finally {
+      wait(false);
+    }
+  }
+  return { data, err, post, busy };
+}
+type Inquiry = {
+  member: string;
+  arrears: string;
+  cycles: number;
+  documents: string[];
+  items: { id: string; date: string; kind: string; message: string; member: string; reply?: string }[];
+};
+export function Inquiries({ personal = false }: { personal?: boolean }) {
+  const { data, post, busy, err } = useList<Inquiry>('inquiry');
+  return (
+    <div className="board-book">
+      <section className="desk-panel">
+        <h2>{personal ? 'My service requests' : 'Member requests'}</h2>
+        {err && <p role="alert">{err}</p>}
+        {data && personal && (
+          <>
+            <p className="book-note">
+              Scheduled shortfall · ETB {data.arrears} across {data.cycles} overdue cycles. Informational
+              estimate only.
+            </p>
+            <details>
+              <summary>Identity evidence · {data.documents.length}</summary>
+              <p>{data.documents.join(' · ')}</p>
+              <form className="book-tools" onSubmit={(e) => post(e, '/vault/upload', true)}>
+                <input type="hidden" name="entity_type" value="MEMBER_KYC" />
+                <input type="hidden" name="entity_id" value={data.member} />
+                <input
+                  type="file"
+                  aria-label="Identity document"
+                  name="file"
+                  required
+                  accept=".pdf,.jpg,.jpeg,.png"
+                />
+                <button disabled={busy}>Store in vault</button>
+              </form>
+            </details>
+            <form onSubmit={(e) => post(e, '/onboarding/inquiry')}>
+              <div className="book-fields">
+                <label>
+                  Request type
+                  <select name="kind">
+                    {[
+                      'Payment dispute',
+                      'Profile correction',
+                      'Membership application',
+                      'Statement request',
+                      'Exit inquiry',
+                    ].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Details or receipt reference
+                  <input required minLength={5} maxLength={400} name="message" />
+                </label>
+              </div>
+              <div className="book-tools">
+                <button disabled={busy}>Send to office</button>
+              </div>
+            </form>
+          </>
+        )}
+        {!data?.items.length && <p>No requests to display.</p>}
+        {data?.items.map((x) => (
+          <article className="book-item" key={x.id}>
+            <small>
+              {x.date} · {x.kind} {!personal && <Link to={'/members/' + x.member}>Open member ↗</Link>}
+            </small>
+            <p>{x.message}</p>
+            {x.reply ? (
+              <strong>{x.reply}</strong>
+            ) : personal ? (
+              'Waiting for staff review'
+            ) : (
+              <form className="book-tools" onSubmit={(e) => post(e, '/onboarding/inquiry/' + x.id)}>
+                <input
+                  name="reason"
+                  minLength={5}
+                  required
+                  maxLength={400}
+                  placeholder="Response visible to member"
+                />
+                <button disabled={busy}>Respond</button>
+              </form>
+            )}
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+}
+type Org = {
+  units: {
+    id: string;
+    name: string;
+    kind: string;
+    parent: string;
+    budget: string;
+    reserved: string;
+    available: string;
+  }[];
+  decisions: { id: string; title: string; due: string; result?: { result: string; actual: string } }[];
+};
+export function Organization({ role }: { role: string }) {
+  const { data, err, post, busy } = useList<Org>('structure');
+  return (
+    <section className="desk-panel">
+      <h2>Branches and departments</h2>
+      <p>
+        Current budget capacity includes direct costs, commitments and subscription reservations.
+        Department figures roll up into the branch.
+      </p>
+      {err && <p role="alert">{err}</p>}
+      {!data?.units.length && <p>Create a branch through the register to begin.</p>}
+      {data?.units
+        .filter((u) => u.kind === 'Branch')
+        .map((u) => (
+          <details key={u.id}>
+            <summary>
+              {u.name} · ETB {u.available} available
+            </summary>
+            {[u, ...data.units.filter((v) => v.parent === u.id)].map((v) => (
+              <p key={v.id}>
+                {v.name} · ETB {v.reserved} allocated of {v.budget}
+              </p>
+            ))}
+          </details>
+        ))}
+      <h2>Management decisions</h2>
+      {!data?.decisions.length && <p>No approved decisions yet.</p>}
+      {data?.decisions.map((x) => (
+        <article className="book-item" key={x.id}>
+          {x.title} · Due {x.due}
+          {x.result ? (
+            <p>
+              {x.result.result} · Actual ETB {x.result.actual}
+            </p>
+          ) : (
+            role === 'TREASURER' && (
+              <form className="book-tools" onSubmit={(e) => post(e, '/onboarding/result/' + x.id)}>
+                <input name="result" required minLength={4} placeholder="Measured outcome" />
+                <input type="number" name="actual" required step=".01" placeholder="ETB impact" />
+                <button disabled={busy}>Record outcome</button>
+              </form>
+            )
+          )}
+        </article>
+      ))}
+    </section>
+  );
+}
+type Health = {
+  database: string;
+  journals: number;
+  audit: number;
+  events: [string, string | null][];
+  assurance: { day: string; checks: Record<string, string>; issues: Record<string, number> };
+};
+export function Operations() {
+  const { data, err } = useList<Health>('health');
+  return (
+    <>
+      {err && <p role="alert">{err}</p>}
+      {data && (
+        <div className="book-spread">
+          <section className="desk-panel">
+            <h2>Audit checks · {data.assurance.day}</h2>
+            {Object.entries({ ...data.assurance.checks, ...data.assurance.issues }).map(([k, v]) => (
+              <div className="board-title book-item" key={k}>
+                <span>{k.split('_').join(' ')}</span>
+                <strong>{v}</strong>
+              </div>
+            ))}
+            <Link className="book-link" to="/executive?tab=Exceptions">
+              Review exceptions ↗
+            </Link>
+          </section>
+          <section className="desk-panel">
+            <h2>Service activity</h2>
+            <p>
+              {data.database} · {data.journals} journals · {data.audit} audit events
+            </p>
+            {data.events.map(([k, v]) => (
+              <div className="board-title book-item" key={k}>
+                {k}
+                <small>{v ? new Date(v).toLocaleString() : 'No event'}</small>
+              </div>
+            ))}
+            <a
+              download="service-activity.json"
+              href={
+                'data:application/json;charset=utf-8,' +
+                encodeURIComponent(JSON.stringify(data, null, 2))
+              }
+            >
+              Export diagnostics
+            </a>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
