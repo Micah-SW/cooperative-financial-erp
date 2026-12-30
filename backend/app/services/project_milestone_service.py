@@ -294,7 +294,10 @@ class ProjectMilestoneService:
         acc_1050 = (await db.execute(select(Account).where(Account.code == "1050"))).scalar_one()
         acc_1010 = (await db.execute(select(Account).where(Account.code == "1010"))).scalar_one()
 
+        from app.services.controls import today
+
         now = datetime.now(UTC)
+        business_day = today()
         je_lines = [
             JournalLineInput(
                 account_id=acc_1050.id,
@@ -324,11 +327,11 @@ class ProjectMilestoneService:
         if not milestone.retention_amount:
             del je_lines[1]
         je_in = JournalEntryCreate(
-            entry_date=now.date(),
+            entry_date=business_day,
             description=f"Contractor milestone payment: {milestone.title} (Contract {contract.contract_number})",
             reference_type="PROJECT_EXPENSE",
             reference_id=milestone.id,
-            idempotency_key=f"mlst-disb-{milestone.id}-{now.date().isoformat()}",
+            idempotency_key=f"mlst-disb-{milestone.id}-{business_day.isoformat()}",
             lines=je_lines,
         )
         entry = await ledger_service.post_journal_entry(db, je_in, user_id=approver_id)
@@ -339,8 +342,8 @@ class ProjectMilestoneService:
             retention_id = uuid.uuid4()
             from app.services.controls import rules
             months = (await rules(db)).retention_months
-            year, month = divmod(now.year * 12 + now.month - 1 + months, 12)
-            release_due = date(year, month+1, min(now.day, monthrange(year, month+1)[1]))
+            year, month = divmod(business_day.year * 12 + business_day.month - 1 + months, 12)
+            release_due = date(year, month+1, min(business_day.day, monthrange(year, month+1)[1]))
             retention = ContractorRetention(
                 id=retention_id,
                 contract_id=contract.id,
@@ -410,7 +413,10 @@ class ProjectMilestoneService:
         if retention.status != "HELD":
             raise ValidationError(f"Retention cannot be released from status {retention.status}.")
 
-        if retention.release_due_date > datetime.now(UTC).date():
+        from app.services.controls import today
+
+        business_day = today()
+        if retention.release_due_date > business_day:
             raise ValidationError("Retention is still within its defect liability period.")
         project = await db.get(Project, retention.contract.project_id, with_for_update=True, populate_existing=True)
         from app.services.controls import require_signoff, bind_signoff
@@ -419,13 +425,12 @@ class ProjectMilestoneService:
         acc_2040 = (await db.execute(select(Account).where(Account.code == "2040"))).scalar_one()
         acc_1010 = (await db.execute(select(Account).where(Account.code == "1010"))).scalar_one()
 
-        now = datetime.now(UTC)
         je_in = JournalEntryCreate(
-            entry_date=now.date(),
+            entry_date=business_day,
             description=f"Retention release for Contract {retention.contract.contract_number} ({retention.contract.contractor_name})",
             reference_type="PROJECT_EXPENSE",
             reference_id=retention.id,
-            idempotency_key=f"ret-rel-{retention.id}-{now.date().isoformat()}",
+            idempotency_key=f"ret-rel-{retention.id}-{business_day.isoformat()}",
             lines=[
                 JournalLineInput(
                     account_id=acc_2040.id,

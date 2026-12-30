@@ -597,7 +597,8 @@ async def test_challenger_contractor_retention_accounting_and_release_invariants
     from app.core.exceptions import BusinessValidationError
     with pytest.raises(BusinessValidationError,match="defect liability period"):
         await project_milestone_service.release_retention(db_session,retention.id,treasurer_user.id,bank_acc.id)
-    retention.release_due_date=date.today()
+    from app.services.controls import today
+    retention.release_due_date = today()
     await db_session.flush()
 
     # 4. Release Retention
