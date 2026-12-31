@@ -13,3 +13,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 3. Measure saved forecasts against actual cash and flag supplier patterns
 
 84/184 (45.7%). Forecast accuracy advances from 2 to 3 and anomaly detection from 1 to 2. Exclude missing months, track four horizons and flag expense clusters and outliers. Model governance and review of false positives remain open.
+
+## 4. Compare 13 weeks of live cash with correlated construction and collection shocks
+
+86/184 (46.7%). Digital twin advances from 1 to 2 and simulation from 2 to 3. Compare paired weekly paths and 1000 repeatable trials. Financing events, calibration and a synchronized whole-company model remain open.

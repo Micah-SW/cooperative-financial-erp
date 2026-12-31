@@ -1,7 +1,7 @@
 import InvoiceReader from './InvoiceReader';
 import { Inquiries, Organization, Operations } from './Services';
 import Onboarding from './Onboarding';
-import { Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
+import { Compare, Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
 import { useState, useEffect, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { apiGet, apiPost, getErrorMessage } from '../api/client';
@@ -701,6 +701,7 @@ export default function EnterprisePage() {
 
           {tab === 'Scenarios' && (
             <>
+              <Compare />
               <section className="desk-panel">
                 <h2>Collection stress test</h2>
                 <p>

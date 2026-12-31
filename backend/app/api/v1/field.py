@@ -536,3 +536,19 @@ async def follow_up(item: UUID,p: FollowUp,db: AsyncSession = session,user: User
                  key=f"finding-step/{p.previous}")
     await db.commit()
     return {"saved":True}
+
+
+class ConstructionPlan(BaseModel):
+    spend: Decimal = Field(gt=0, decimal_places=2, max_digits=15)
+    week: int = Field(ge=1, le=13)
+    overrun: int = Field(ge=0, le=200)
+    delay: int = Field(ge=0, le=13)
+    buffer: Decimal = Field(ge=0, decimal_places=2, max_digits=15)
+
+
+@router.post("/compare")
+async def construction_plan(p: ConstructionPlan, db: AsyncSession = session, user: User = reader):
+    from app.services.scenarios import compare
+
+    plan = await liquidity(db, **Plan(buffer=p.buffer).model_dump())
+    return compare(plan, **p.model_dump())

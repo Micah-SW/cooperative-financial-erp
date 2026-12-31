@@ -633,3 +633,44 @@ export function Findings({auditor}:{auditor:boolean}) {
     </>}
   </section>
 }
+
+
+type Comparison = { path: string[][]; first: string | null; p05: string; median: string; breach: number };
+export function Compare() {
+  const [result, set] = useState<Comparison>();
+  const [err, error] = useState('');
+  const [busy, wait] = useState(false);
+  async function submit(e: Form) {
+    const input = form(e);
+    wait(true);
+    error('');
+    set(undefined);
+    try { set(await apiPost<Comparison>('/field/compare', input)); }
+    catch (ex) { error(getErrorMessage(ex)); }
+    finally { wait(false); }
+  }
+  return <section className="desk-panel">
+    <h2>Construction impact · 13 weeks</h2>
+    <p>Compare existing obligations with one additional project payment. Both paths assume 95% collection and zero vacancy. Include restricted cash in your buffer.</p>
+    <form onSubmit={submit} onChange={() => set(undefined)}>
+      <fieldset className="book-fields" disabled={busy}>
+        {number('spend','New payment · ETB',10000,undefined,'0.01',0.01)}
+        {number('week','Payment week',1,13,'1',1)}
+        {number('overrun','Maximum overrun · %',20,200)}
+        {number('delay','Maximum receipt delay · weeks',2,13)}
+        {number('buffer','Cash buffer · ETB',0,undefined,'0.01')}
+        <button type="submit">{busy ? 'Calculating…' : 'Compare cash paths'}</button>
+      </fieldset>
+    </form>
+    {err && <p role="alert">{err}</p>}
+    {result && <>
+      <p role="status"><strong>{result.breach}%</strong> of 1,000 trials end a week below buffer. Lowest weekly headroom · ETB {amt(result.median)} median and {amt(result.p05)} at the 5th percentile.</p>
+      <p>Each trial pairs longer delays with higher overruns using uniform assumptions. Receipts after week 13 fall outside this view. These scenarios have no effect on the books.</p>
+      <div className="book-scroll"><table>
+        <caption>Week-end cash above buffer · ETB · {result.first ? 'First stressed shortfall in week of ' + result.first : 'No stressed shortfall'}</caption>
+        <thead><tr><th>Week of</th><th>Existing</th><th>Maximum stress + payment</th><th>Change</th></tr></thead>
+        <tbody>{result.path.map(([day,a,b,d]) => <tr key={day}><th scope="row">{day}</th><td>{amt(a)}</td><td>{amt(b)}</td><td>{amt(d)}</td></tr>)}</tbody>
+      </table></div>
+    </>}
+  </section>;
+}
