@@ -180,3 +180,19 @@ def test_production_config_validation():
         }
     )
     valid_prod_settings.validate_production_settings()
+
+
+@pytest.mark.asyncio
+async def test_production_readiness_requires_current_schema(client, db_session, monkeypatch):
+    from sqlalchemy import text
+
+    from app.api.v1.health import EXPECTED_MIGRATION_HEAD
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    await db_session.execute(text("CREATE TABLE coop.alembic_version (version_num TEXT)"))
+    await db_session.execute(text("INSERT INTO coop.alembic_version VALUES ('stale')"))
+    assert (await client.get("/ready")).status_code == 503
+    await db_session.execute(text("UPDATE coop.alembic_version SET version_num = :head"),
+                             {"head": EXPECTED_MIGRATION_HEAD})
+    assert (await client.get("/ready")).status_code == 200

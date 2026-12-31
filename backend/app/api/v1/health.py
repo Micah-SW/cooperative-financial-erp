@@ -18,7 +18,7 @@ from app.database import get_db
 router = APIRouter()
 
 # Expected head revision matching Alembic latest version
-EXPECTED_MIGRATION_HEAD = "20261027_0001"
+EXPECTED_MIGRATION_HEAD = "20261230_0001"
 
 
 async def check_database_health(db: AsyncSession) -> tuple[bool, float, str | None, str | None]:
@@ -30,9 +30,9 @@ async def check_database_health(db: AsyncSession) -> tuple[bool, float, str | No
     try:
         await db.execute(text("SELECT 1"))
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
-        return False, latency_ms, None, str(exc)
+        return False, latency_ms, None, "Database connectivity check failed"
 
     applied_revision = None
     try:

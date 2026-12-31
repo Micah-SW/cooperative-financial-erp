@@ -314,6 +314,18 @@ async def readiness_check(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     """Readiness probe checking application dependencies (database connectivity)."""
     try:
         await db.execute(text("SELECT 1"))
+        if settings.ENVIRONMENT.lower() in ("production", "prod"):
+            from app.api.v1.health import EXPECTED_MIGRATION_HEAD
+            revision = (await db.execute(text("SELECT version_num FROM coop.alembic_version"))).scalar_one_or_none()
+            if revision != EXPECTED_MIGRATION_HEAD:
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "status": "not_ready",
+                        "database": "connected",
+                        "error": "Database migration required",
+                    },
+                )
         return JSONResponse(
             status_code=status.HTTP_200_OK,
             content={
