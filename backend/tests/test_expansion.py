@@ -185,3 +185,16 @@ async def test_appointment(client, db_session, member_user, admin_user, officer_
     assert res.status_code == 409
     res = await client.post(url, headers=member_headers,json=dict(previous=latest["previous"],action="Cancel"))
     assert res.json()["status"] == "Cancelled"
+
+
+def test_explain_variance():
+    from app.api.v1.field import explain_variance
+
+    def book(rows):
+        return dict(balanced=True,statements={"Income statement":rows})
+    a = book([["40","Rent","REVENUE","1,000.00"],["50","Power","EXPENSE","100.01"]])
+    b = book([["40","Rent","REVENUE","1,010.00"],["51","Water","EXPENSE","90.00"]])
+    report = explain_variance("surplus", a,b,2025*12+11,2026*12)
+    assert report["lines"][1][1] == "Power"
+    assert report["lines"][-1][2:] == ["899.99","920.00","20.01"]
+    assert report["from"] == "2025-12"

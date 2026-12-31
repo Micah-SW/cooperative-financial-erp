@@ -422,6 +422,23 @@ async def ask(q: Question, db: AsyncSession = session, user: User = reader):
 
     text = q.text.lower().strip().rstrip("?")
     day = today()
+    comparison = re.fullmatch(
+        r"(?:compare|explain|why did) (revenue|expenses|surplus|net result)(?: change| increase| decrease)?"
+        r"(?: in| for)? (last month|[12]\d{3}-(?:0[1-9]|1[0-2]))"
+        r"(?: (?:vs\.?|with|against|and) ([12]\d{3}-(?:0[1-9]|1[0-2])))?", text)
+    if comparison:
+        metric, period, earlier = comparison.groups()
+        index = month(day) - 1 if period == "last month" else month(date.fromisoformat(period+"-01"))
+        prior = month(date.fromisoformat(earlier+"-01")) if earlier else index-1
+        ensure(1900*12 <= prior < index < month(day), "Choose a completed month followed by an earlier comparison month")
+
+        async def period_book(i):
+            y, k = divmod(i,12)
+            return await report(db, date(y,k+1,1), date(y,k+1,monthrange(y,k+1)[1]))
+
+        current_book = await period_book(index)
+        earlier_book = await period_book(prior)
+        return explain_variance(metric, earlier_book, current_book, prior, index)
     m = re.fullmatch(
         r"(?:show |what was |what is |give me |how much was )?(?:the )?(revenue|expenses|cash flow|balance sheet|income statement|closing cash|net result|surplus|assets|liabilities)(?: in| for| at)? (this month|last month|this year|last year|last quarter|[12][0-9]{3}-(?:0[1-9]|1[0-2]))",
         text,
@@ -640,3 +657,44 @@ async def replay(p: ReplayRange, db: AsyncSession = session, user: User = reader
         after += closing
     return dict(rows=rows, basis=p.basis, start=p.start, end=p.end,
                 differences=[money(before), money(after)])
+
+
+def explain_variance(metric, earlier, current, prior, index):
+    from app.services.board import money
+
+    def collect(book):
+        values = {}
+        for code, name, kind, value in book["statements"]["Income statement"]:
+            if not code or (metric == "expenses" and kind != "EXPENSE") or (
+                metric == "revenue" and kind != "REVENUE"
+            ):
+                continue
+            amount = Decimal(value.replace(",", ""))
+            if kind == "EXPENSE" and metric != "expenses":
+                amount = -amount
+            values[code] = (name, amount)
+        return values
+
+    left, right = collect(earlier), collect(current)
+    accounts = []
+    start = f"{prior//12}-{prior%12+1:02}"
+    end = f"{index//12}-{index%12+1:02}"
+    for code in sorted(left.keys() | right.keys()):
+        name = (right.get(code) or left[code])[0]
+        a = left.get(code, ("",Decimal(0)))[1]
+        b = right.get(code, ("",Decimal(0)))[1]
+        accounts.append((code, name, a, b, b-a))
+    accounts.sort(key=lambda row: abs(row[4]), reverse=True)
+    lines = [["Code","Account",start,end,"Change"]]
+    lines.extend([[code, name, money(a), money(b), money(diff)] for code,name,a,b,diff in accounts])
+    totals = [sum((row[i] for row in accounts),Decimal(0)) for i in (2,3,4)]
+    lines.append(["",metric.title(), *[money(x) for x in totals]])
+    summary = f"{metric.title()} changed by ETB {money(totals[2])}."
+    if accounts and accounts[0][4]:
+        summary += f" Largest account movement was {accounts[0][1]} at ETB {money(accounts[0][4])}."
+    if not left or not right:
+        summary += " At least one month has no matching postings. Check coverage before interpreting the change."
+    if metric in ("surplus", "net result"):
+        summary += " Expenses reduce the reported result."
+    return {"from":start, "to":end, "summary":summary, "lines":lines,
+            "balanced":earlier["balanced"] and current["balanced"]}

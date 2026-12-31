@@ -73,3 +73,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 18. Publish office visits and let linked members book and cancel appointments
 
 102/184 (55.4%). Member self-service advances from 2 to 3. Allow one upcoming half-hour appointment, validate office availability, prevent conflicting actions and keep an event history. Cancellation closes a slot until staff offer a new one. Verified cards remain open.
+
+## 19. Explain monthly revenue, cost and surplus changes using account movements
+
+103/184 (56.0%). Natural-language reporting advances from 1 to 2. Support read-only comparison questions across completed months, rank ledger changes by magnitude and distinguish empty periods. Limited syntax remains explicit and the AI assistant is deferred.

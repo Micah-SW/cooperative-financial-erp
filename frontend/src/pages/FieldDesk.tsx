@@ -516,6 +516,7 @@ function Table({ rows }: { rows: string[][] }) {
 export function Questions() {
   const [text, set] = useState('Show income statement last month');
   const [answer, result] = useState<Book>();
+  const [querying, pending] = useState(false);
   const [err, error] = useState('');
   const { data, err: problem } = useDesk<Month[]>('timeline');
   const [idx, select] = useState(0);
@@ -525,9 +526,12 @@ export function Questions() {
     error('');
     result(undefined);
     try {
+      pending(true);
       result(await apiPost<Book>('/field/report', { text }));
     } catch (e) {
       error(getErrorMessage(e));
+    } finally {
+      pending(false);
     }
   }
   return (
@@ -537,11 +541,13 @@ export function Questions() {
         <p>
           Choose revenue, expenses, cash flow, closing cash, surplus, net result, assets, liabilities,
           income statement or balance sheet. Specify this month, last month, last quarter, this year,
-          last year or YYYY-MM.
+          last year or YYYY-MM. For account differences, try “Explain expenses last month” or “Compare revenue 2026-03 with 2026-01”.
         </p>
-        <form className="book-tools" onSubmit={ask}>
+        <div className="book-tools">{['Explain expenses last month','Compare revenue last month','Explain surplus last month'].map(q =>
+            <button key={q} disabled={querying} onClick={() => { set(q); result(undefined); error(''); }}>{q}</button>)}</div>
+          <form className="book-tools" onSubmit={ask}>
           <input
-            aria-label="Report question"
+            disabled={querying} aria-label="Report question"
             style={{ flex: 1 }}
             required
             value={text}
@@ -550,7 +556,7 @@ export function Questions() {
               result(undefined);
             }}
           />
-          <button>Run report</button>
+          <button disabled={querying}>Run report</button>
         </form>
         <div className="book-tools mt-3">
           {['What was revenue last year?', 'Show balance sheet last quarter', 'Expenses this month'].map(

@@ -47,6 +47,9 @@ async def test_workspace(
         "surplus",
     ]:
         assert (await post("report", {"text": "Show " + name + " last month"}))["lines"]
+    compared = await post("report", {"text":"Why did expenses change last month?"})
+    assert compared["lines"][-1][1] == "Expenses"
+    await post("report", {"text":"Compare revenue 2026-01 with 2026-02"}, status=409)
     await post("report", {"text": "make a payment"}, status=409)
     assert len((await client.get(root + "timeline", headers=auditor_headers)).json()) == 3
     plans = (await client.get(root + "plans", headers=officer_headers)).json()
