@@ -7,6 +7,19 @@ A self-hosted ERP for Ethiopian cooperatives that collect member savings, rent c
 
 **Staging candidate** · [Owner’s guide](docs/business/owners-guide.md) · [Try the demo](#run-the-rehearsal) · [Launch checklist](docs/business/launch-checklist.md) · [Installation](docs/operations/setup.md) · [Documentation](docs/README.md)
 
+## What changed this round
+
+The [46-capability review](docs/operations/capability-review.md) moved from **89 to 108 of 184 points (48.4% to 58.7%)**. This measures estimated feature coverage. The [launch checklist](docs/business/launch-checklist.md) tracks the separate decision to use live records.
+
+| Team | What to try in the pilot |
+|---|---|
+| Finance | Import a supported credit-only ETB camt.053 statement, review suggested member matches and trace a posted entry back to related records. |
+| Managers and board | Compare forecasts with actual results, review a project against its schedule and revisit the alternatives recorded for a decision. |
+| Operations | Extract invoice details locally from an English-language image, check the draft and route an operational request through two to six independent reviewers. These reviews cannot authorize spending. |
+| Member and property services | Book appointments, follow up on expiring identity documents and share time-limited statements with individual tenants or contractors. |
+
+[Run a pilot review](docs/business/enterprise-desk.md) · [See milestone results](docs/operations/roadmap-progress.md) · [Check release evidence](docs/operations/release-review.md)
+
 ## Copper marble gallery
 
 | White marble | Charcoal marble |
@@ -100,7 +113,9 @@ The jobs need no deployment secrets. When reproducing the database checks locall
 
 ## Evaluating this release
 
-The Wanza rehearsal verified 2,646 audit records and equal debit and credit totals of ETB 5,241,568. The restored database passed the same checks in the same PostgreSQL cluster. [Review the release findings and remaining checks](docs/operations/release-review.md).
+The latest local checks passed 56 focused backend tests, 13 PostgreSQL tests, 21 browser tests and the production build. A disposable recovery rehearsal restored 111 application rows and one encrypted document to a separate cluster and vault on the same host. An authenticated download confirmed the document was readable.
+
+The separate two-year Wanza rehearsal verified 2,646 audit records and equal debit and credit totals of ETB 5,241,568. The restored database passed the same checks in the same PostgreSQL cluster. [Review the release findings and remaining checks](docs/operations/release-review.md).
 
 Before using real records, obtain accountant approval for policies and opening balances, verify identity links and role permissions, run a parallel close and complete an independent security assessment. Demonstrate recovery of the database, vault, keys and configuration on the intended host. Record the final decision in the [launch checklist](docs/business/launch-checklist.md).
 

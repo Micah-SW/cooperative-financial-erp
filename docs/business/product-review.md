@@ -3,7 +3,7 @@
 
 **Decision brief for the owner, board and implementation team**
 
-This is the baseline assessment of Git revision `1eab61e` before the financial control changes. For the updated capabilities, see [Executive review and rehearsal](executive-review.md).
+This is the baseline assessment of Git revision `1eab61e` before the financial control changes. For current coverage and remaining gaps, see the [46-capability assessment](../operations/capability-review.md). To rehearse a board meeting, use the [executive guide](executive-review.md).
 
 [Overview](#1-what-the-product-does) · [Workflow inventory](#2-workflow-inventory) · [Roles](#3-who-uses-it) · [Risks](#4-where-to-be-careful) · [Roadmap](#5-what-to-build-next) · [Research](#6-what-to-research) · [Acceptance](#7-how-to-decide-whether-to-launch)
 

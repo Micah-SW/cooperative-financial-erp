@@ -1,6 +1,6 @@
 # Owner’s guide
 
-[Home](../../README.md) · [Launch checklist](launch-checklist.md) · [Release evidence](../operations/release-review.md)
+[Home](../../README.md) · [Current capabilities and gaps](../operations/capability-review.md) · [Pilot walkthrough](enterprise-desk.md) · [Launch checklist](launch-checklist.md) · [Release evidence](../operations/release-review.md)
 
 The ERP was built for a cooperative that handles both member money and income from shared assets. Its main purpose is to let the people who collect money, approve spending and review accounts work from the same records.
 

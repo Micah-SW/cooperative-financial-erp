@@ -34,11 +34,23 @@
 
 ## Latest local verification
 
+The [capability review](capability-review.md) covers implementation through `3ed9c9d`. The [milestone log](roadmap-progress.md) records the changes and follow-up checks through `df40930`. These results come from local runs with synthetic data.
+
+| Check | Evidence | Scope |
+|---|---|---|
+| Backend | 583 passed earlier in the round, then 56 focused checks passed after later changes | The runs overlap. The full suite was not repeated at the final revision. |
+| PostgreSQL | 13 passed | Disposable PostgreSQL 16 instance |
+| Frontend | Production build and all 21 browser checks passed | Includes operational workflow setup, invoice review and historical replay using test fixtures |
+| [Recovery rehearsal](setup.md#independent-database-and-vault-rehearsal) | 111 application rows and one encrypted document matched. Sign-in and authenticated retrieval succeeded. | Source stopped, separate PostgreSQL cluster and vault on the same host |
+| Invoice recognition | Local image recognition passed through nginx | Human review of extracted fields is still required |
+
+Before rollout, reconcile real opening balances, approve business rules, complete the independent security assessment and repeat recovery on the intended host. Record the parallel close and operational decision in the [launch checklist](../business/launch-checklist.md).
+
+## Earlier verification evidence
+
 - The general backend run passed 567 tests and exposed a contractor retention date mismatch. After the business-day correction, all ten tests in that module passed, including the original release deadline and early-release guard. The affected application, company and enterprise modules passed 29 tests in a separate run. Counts overlap.
 - Thirteen PostgreSQL checks passed, including revoking a submitter’s permission before approval, independently restoring it and rejecting a duplicate decision. The production frontend built and all 17 browser tests passed on a fresh run. Alert delivery used a simulated receiver.
 - The [recovery rehearsal](setup.md#independent-database-and-vault-rehearsal) restored a second PostgreSQL 16 cluster and a separate encrypted vault volume with the source stopped. The comparison matched 109 application rows and one document. Debits and credits were ETB 675.05 each, with 48 verified audit records and zero external checkpoints. The restarted API accepted sign-in and returned the expected document. The final local recovery phase took about 27 seconds after the dump and source shutdown. This small same-host exercise does not establish a deployment recovery target.
-
-## Earlier verification evidence
 
 - The control release was tested in groups. Four backend groups passed 526 checks, with 34 additional ledger and PostgreSQL checks run separately. The final focused suite included four more cases for weekly liquidity, missed snapshots, strict authorization and linking an existing deposit. All nine executive tests passed. The final collection contained 564 cases. The groups were run across the implementation process, with affected tests rerun after changes.
 - The [executive rehearsal](../business/executive-review.md) includes a 12-month model and a separate three-month API run. The PostgreSQL 18 checks covered upgrading, downgrading and upgrading again, referential integrity, member lifecycle and a direct insert into a sealed period. The deployment migration is `20261230_0001`.

@@ -4,6 +4,8 @@
 
 | I need to… | Start here |
 | --- | --- |
+| Compare all 46 capabilities and see what remains | [Capability review](operations/capability-review.md) |
+| Follow the implementation estimates by milestone | [Progress log](operations/roadmap-progress.md) |
 | Rehearse two years of cooperative operations | [Wanza Cooperative](business/wanza-rehearsal.md) |
 | Run trade approvals, inspect cash or test a collection scenario | [Enterprise desk](business/enterprise-desk.md) |
 | Run a board meeting, review rules or simulate a year | [Executive review and rehearsal](business/executive-review.md) |
