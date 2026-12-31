@@ -1,0 +1,23 @@
+import pytest
+
+
+@pytest.mark.asyncio
+async def test_reporting(client, admin_headers, officer_headers, treasurer_headers, admin_user, officer_user):
+    root = "/api/v1/enterprise"
+    branch = await client.post(root, headers=officer_headers, json=dict(
+        kind="Branch", reference="HQ", description="Head office", effective="2024-01-01", amount=0))
+    key = branch.json()["id"]
+    decision = await client.post(root+"/review/"+key, headers=treasurer_headers,
+                                 json={"approve":True,"reason":"Verified"})
+    assert decision.status_code == 200, decision.text
+    url = "/api/v1/onboarding/position"
+    item = dict(unit=key, person=str(admin_user.id), title="Director")
+    assert (await client.post(url, headers=officer_headers, json=item)).status_code == 403
+    version = (await client.post(url, headers=admin_headers, json=item)).json()["id"]
+    assert (await client.post(url, headers=admin_headers, json=item)).status_code == 409
+    child = dict(item, person=str(officer_user.id), manager=item["person"], title="Officer")
+    assert (await client.post(url, headers=admin_headers, json=child)).status_code == 200
+    loop = dict(item, manager=child["person"], previous=version)
+    assert (await client.post(url, headers=admin_headers, json=loop)).status_code == 409
+    staff = (await client.get("/api/v1/onboarding/structure", headers=admin_headers)).json()["staff"]
+    assert any(s["position"] and s["position"]["manager"] == item["person"] for s in staff)

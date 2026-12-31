@@ -585,7 +585,10 @@ async def structure(db: AsyncSession = session, user: User = reader):
                 "available": str(capacity - allocated),
             }
         )
-    return {"units": units, "decisions": decisions}
+    people, posts = await staff_directory(db)
+    return {"units": units, "decisions": decisions, "staff": [
+        dict(person=k, name=v, position=posts.get(k)) for k,v in people.items()
+    ]}
 
 
 class Restriction(BaseModel):
@@ -703,3 +706,47 @@ async def submit_evidence(release: str, p: Evidence, db: AsyncSession = session,
                          previous=final[0]["id"], action="Withdraw", reference="Dependency withdrawn - " + p.gate))
     await db.commit()
     return {"recorded": True}
+
+
+class ReportingLine(BaseModel):
+    person: UUID
+    unit: UUID
+    title: str = Field(min_length=2, max_length=90)
+    manager: str = Field(default="", max_length=36)
+    previous: str = Field(default="", max_length=36)
+
+
+async def staff_directory(db):
+    people = {str(x.id): x.username for x in await db.scalars(
+        select(User).where(User.is_active.is_(True), User.role != "MEMBER").order_by(User.username)
+    )}
+    posts = {}
+    for row in await db.scalars(select(Control).where(Control.kind == "position")
+                                .order_by(Control.created_at.desc(), Control.id.desc())):
+        posts.setdefault(row.payload["person"], dict(**row.payload, id=str(row.id)))
+    return people, posts
+
+
+@router.post("/position")
+async def set_position(p: ReportingLine, db: AsyncSession = session,
+                       user: User = Depends(require_role(UserRole.ADMIN))):
+    from app.services.trade import accepted, register
+
+    await lock(db, exclusive=True)
+    people, posts = await staff_directory(db)
+    person = str(p.person)
+    ensure(person in people and len(p.title.strip()) >= 2, "Select active staff and a title")
+    ensure(posts.get(person, {}).get("id", "") == p.previous, "Directory changed. Refresh and retry.")
+    ensure(any(u["kind"] in ("Department", "Branch") and u["id"] == str(p.unit)
+               for u in accepted(await register(db))), "Select an approved unit")
+    seen = {person}
+    parent = p.manager
+    while parent:
+        ensure(parent not in seen, "Reporting relationships cannot form a cycle")
+        ensure(parent in people and parent in posts, "Assign the supervisor a position first")
+        seen.add(parent)
+        parent = posts[parent]["manager"]
+    row = await record(db, "position", user.id, p.model_dump(mode="json"))
+    key = str(row.id)
+    await db.commit()
+    return {"id": key}

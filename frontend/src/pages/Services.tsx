@@ -133,6 +133,7 @@ export function Inquiries({ personal = false }: { personal?: boolean }) {
   );
 }
 type Org = {
+  staff?: {person:string; name:string; position?: {id:string; title:string; manager:string; unit:string}}[];
   units: {
     id: string;
     name: string;
@@ -169,6 +170,28 @@ export function Organization({ role }: { role: string }) {
             ))}
           </details>
         ))}
+      <h2>Positions and reporting lines</h2>
+      <p>Assignments describe responsibilities and grant no permissions.</p>
+      {data?.staff?.map(({person, name, position}) => (
+        <details className="book-item" key={position?.id ?? person}>
+          <summary>{name} · {position?.title ?? 'Unassigned'}</summary>
+          {position && <p>{data.units.find(u => u.id === position.unit)?.name ?? 'Unit unavailable'} · {position.manager ? 'Reports to ' + (data.staff?.find(s => s.person === position.manager)?.name ?? 'inactive supervisor') : 'No supervisor'}</p>}
+          {role === 'ADMIN' && <form className="book-fields" onSubmit={e => post(e,'/onboarding/position')}>
+            <input type="hidden" name="person" value={person}/>
+            <input type="hidden" name="previous" value={position?.id ?? ''}/>
+            <label>Job title<input required minLength={2} maxLength={90} name="title" defaultValue={position?.title}/></label>
+            <label>Unit<select required name="unit" defaultValue={position?.unit ?? ''}>
+              <option value="">Select unit</option>
+              {data.units.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select></label>
+            <label>Reports to<select name="manager" defaultValue={position?.manager ?? ''}>
+              <option value="">No supervisor</option>
+              {data.staff?.filter(x => x.position && x.person !== person).map(x => <option key={x.person} value={x.person}>{x.name}</option>)}
+            </select></label>
+            <button disabled={busy}>Save position</button>
+          </form>}
+        </details>
+      ))}
       <h2>Management decisions</h2>
       {!data?.decisions.length && <p>No approved decisions yet.</p>}
       {data?.decisions.map((x) => (

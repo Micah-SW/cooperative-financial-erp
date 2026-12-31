@@ -25,3 +25,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 6. Track release evidence and withdraw dependent operational acceptance
 
 89/184 (48.4%). Developer operations advances from 1 to 2. Separate submission from audit review, require prerequisite decisions and preserve release history. Evidence checks and final deployment remain human responsibilities. Local checks passed with 573 backend tests, 13 PostgreSQL tests, 25 overlapping and additional targeted tests, 18 browser tests and a disposable recovery drill.
+
+## 7. Assign staff positions and validate reporting lines in approved units
+
+90/184 (48.9%). Organizational hierarchy advances from 2 to 3. Administrator updates are versioned and reject inactive staff, unapproved units and reporting cycles. Permissions remain separate. Vacancies and effective-dated transfers remain open.
