@@ -1,7 +1,7 @@
 import InvoiceReader from './InvoiceReader';
 import { Inquiries, Organization, Operations } from './Services';
 import Onboarding from './Onboarding';
-import { Statements, LedgerReplay, Compare, Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
+import { ReviewStages, Statements, LedgerReplay, Compare, Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
 import { useState, useEffect, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { apiGet, apiPost, getErrorMessage } from '../api/client';
@@ -472,6 +472,7 @@ export default function EnterprisePage() {
       {data && (
         <>
           {tab === 'Findings' && <Findings auditor={role === 'AUDITOR'} />}
+          {tab === 'Setup' && <ReviewStages role={role} />}
           {tab === 'Setup' && <Organization role={role} />}
           {tab === 'Setup' && send && <Inquiries />}
           {tab === 'Setup' && <Onboarding role={role} banks={data.banks} />}

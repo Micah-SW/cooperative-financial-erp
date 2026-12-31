@@ -800,3 +800,79 @@ function StatementList() {
     </>}
   </>;
 }
+
+
+type Step = {owner:string;title:string;days:number};
+type Workflow = {id:string;title:string;stages:Step[]};
+type ReviewCase = Workflow & {subject:string;author:string;actions:string[];index:number;deadline?:string;late:boolean;owner?:string;previous:string;status:string;
+  history:{actor:string;day:string;action:string;note:string}[]};
+export function ReviewStages({role}:{role:string}) {
+  const {data,submit,err,busy} = useDesk<{templates:Workflow[];items:ReviewCase[];names:Record<string,string>}>('stages');
+  const [count, pick] = useState(2);
+  const [active, open] = useState(false);
+  const [notice, tell] = useState('');
+  async function send(e:Form, path:string) {
+    const element = e.currentTarget;
+    const values = form(e);
+    tell('');
+    const body = path === 'template' ? {title:values.name, stages:Array.from({length:count},(_,i)=>({
+      owner:values['owner'+i],title:values['title'+i],days:values['days'+i]
+    }))} : values;
+    if (await submit('stages/'+path,body)) {
+      element.reset();
+      tell('Review register updated.');
+    }
+  }
+  return <details className="desk-panel" onToggle={e=>open(e.currentTarget.open)}>
+    <summary>Operational review workflows</summary>
+    {active && <>
+      <p>Each stage needs a different reviewer. The submitter can withdraw a request. Decisions here cannot change permissions, post money or authorize spending.</p>
+      {err && <p role="alert">{err}</p>}{notice && <p role="status">{notice}</p>}
+      {role==='ADMIN' && <form onSubmit={e=>send(e,'template')}>
+        <div className="book-fields">
+          <label>Workflow name<input name="name" minLength={3} maxLength={100} required/></label>
+          <label>Stages<select value={count} onChange={e=>pick(Number(e.target.value))}>
+            {[2,3,4,5,6].map(i=><option key={i}>{i}</option>)}
+          </select></label>
+        </div>
+        {Array.from({length:count},(_,i)=><div key={i} className="book-fields">
+          <label>Stage {i+1}<input required minLength={3} maxLength={80} name={'title'+i}/></label>
+          <label>Reviewer {i+1}<select required name={'owner'+i}>
+            <option value="">Choose reviewer</option>
+            {Object.entries(data?.names ?? {}).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+          </select></label>
+          {number('days'+i,'Calendar days',3,90,'1',1)}
+        </div>)}
+        <button disabled={busy}>Save workflow</button>
+      </form>}
+      {data?.templates?.map(t=><article key={t.id} className="book-item">
+        <h3>{t.title}</h3>
+        <ol>{t.stages.map((s,i)=><li key={i}>{i+1}. {s.title} · {data.names[s.owner] ?? 'Inactive'} · {s.days} days</li>)}</ol>
+        {['ADMIN','OFFICER'].includes(role) && <form className="book-tools" onSubmit={e=>send(e,'start')}>
+          <input type="hidden" name="template" value={t.id}/>
+          <input required name="subject" aria-label="Review subject" placeholder="Review subject" minLength={5} maxLength={200}/>
+          <button disabled={busy}>Start review</button>
+        </form>}
+        {role==='ADMIN' && <button disabled={busy} onClick={()=>{
+          if(window.confirm('Retire this workflow for new cases? Existing reviews keep their original stages.')) void submit('stages/retire/'+t.id);
+        }}>Retire workflow</button>}
+      </article>)}
+      <h3>Review cases</h3>
+      {!data?.items?.length && <p>No cases in your queue.</p>}
+      {data?.items?.map(c=><details key={c.previous} className="book-item">
+        <summary>{c.subject} · {c.status}{c.deadline && ' · '+(c.owner ?? 'Reviewer inactive')+' · '+c.deadline}{c.late && ' · Overdue'}</summary>
+        <p>{c.title} · Submitted by {c.author}</p>
+        {c.stages.map((s,i)=><p key={i}>{i+1}. {s.title} · {data.names[s.owner] ?? 'Inactive'}</p>)}
+        {c.history.map((h,i)=><p key={i}>{h.day} · {h.actor} · {h.action} · {h.note}</p>)}
+        {c.actions.length>0 && <form className="book-fields" onSubmit={e=>send(e,'review/'+c.id)}>
+          <input type="hidden" name="previous" value={c.previous}/>
+          <label>Decision<select required name="action" defaultValue="">
+            <option value="">Select decision</option>{c.actions.map(a=><option key={a}>{a}</option>)}
+          </select></label>
+          <label>Decision note<input name="note" required minLength={5} maxLength={300}/></label>
+          <button disabled={busy}>Record review</button>
+        </form>}
+      </details>)}
+    </>}
+  </details>;
+}

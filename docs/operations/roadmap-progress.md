@@ -101,3 +101,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 25. Import reconciled credit-only camt.053 statements for manual review
 
 107/184 (58.2%). External integrations advance from 1 to 2. Validate a limited ETB XML profile against the selected account, preserve file deduplication and check booked balances before review. Synthetic import and duplicate tests passed. Bank certification and live integrations remain open.
+
+## 26. Route operational cases through named independent reviewers with deadlines
+
+108/184 (58.7%). Workflow automation advances from 1 to 2. Administrators publish and retire templates with two to six reviewers. Existing cases retain their original stages. Test rejection of self review, out-of-order decisions and stale submissions. Conditional branches and escalation remain open.
