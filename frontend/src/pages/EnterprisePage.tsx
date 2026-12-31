@@ -32,6 +32,8 @@ type CashReview = {
   }[];
 };
 type Row = {
+  cap?: string;
+  version?: string;
   kind: string;
   id: string;
   reference: string;
@@ -130,6 +132,7 @@ const kinds = [
   'Commitment',
   'Subscription',
   'Budget',
+  'Revision',
   'Branch',
   'Department',
   'Decision',
@@ -143,6 +146,7 @@ const links: Record<string, string[]> = {
   Bill: ['Commitment', 'Budget'],
   Asset: ['Commitment', 'Budget'],
   Budget: ['Branch', 'Department'],
+  Revision: ['Budget'],
   Department: ['Branch'],
   Commitment: ['Budget'],
   Subscription: ['Budget'],
@@ -398,6 +402,9 @@ export default function EnterprisePage() {
       new FormData(e.currentTarget).forEach((v, k) => {
         if (v) values[k] = String(v);
       });
+      if (path === '' && kind === 'Revision') {
+        values.version = data?.rows.find(x => x.id === values.parent)?.version ?? '';
+      }
       void post(path, { ...values, ...extra });
     };
   const button = (text: string) => (
@@ -530,12 +537,12 @@ export default function EnterprisePage() {
                       {field('effective', 'date', 'Effective', data.today)}
                       {!['Branch', 'Department', 'Decision'].includes(kind) && (
                         <label>
-                          Amount · ETB
+                          {kind === 'Revision' ? 'Replacement ceiling · ETB' : 'Amount · ETB'}
                           <input
                             name="amount"
                             required
                             type="number"
-                            min=".01"
+                            min={kind === 'Revision' ? "0" : ".01"}
                             step=".01"
                             value={draft.amount}
                             onChange={(e) => fill({ ...draft, amount: e.target.value })}
@@ -550,7 +557,7 @@ export default function EnterprisePage() {
                           <select
                             name="parent"
                             key={kind}
-                            required={['Settlement', 'Department', 'Reversal', 'Retirement'].includes(kind)}
+                            required={['Revision', 'Settlement', 'Department', 'Reversal', 'Retirement'].includes(kind)}
                           >
                             <option value="">Select source</option>
                             {data.rows
@@ -559,7 +566,7 @@ export default function EnterprisePage() {
                               )
                               .map((x) => (
                                 <option key={x.id} value={x.id}>
-                                  {x.reference} · {x.description} {x.remaining}
+                                  {x.reference} · {x.description} {x.cap && ' · Ceiling ' + currency(x.cap)} {x.remaining && ' · Available ' + currency(x.remaining)}
                                 </option>
                               ))}
                           </select>
@@ -660,6 +667,8 @@ export default function EnterprisePage() {
                           {x.months} months · Residual {currency(x.residual)}
                         </p>
                       )}
+                      {x.cap != null && <p>Current ceiling ETB {currency(x.cap)} · Original ETB {currency(x.amount)}</p>}
+                      {x.kind === 'Revision' && <p>Proposed ceiling ETB {currency(x.amount)} · Prior ceiling ETB {currency(data.rows.find(r => r.id === x.version)?.amount ?? '0')}</p>}
                       {x.carrying != null && <p>{x.retired ? 'Retired' : 'In service'} · Depreciated ETB {currency(x.accumulated)} · Book value ETB {currency(x.carrying)}</p>}
                       {x.kind === 'Retirement' && <p>Accumulated depreciation ETB {currency(x.residual)} · No proceeds</p>}
                       <p>Submitted by {x.author}</p>

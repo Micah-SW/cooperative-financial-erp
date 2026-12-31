@@ -40,6 +40,7 @@ class Proposal(BaseModel):
         "Depreciation",
         "Retirement",
         "Budget",
+        "Revision",
         "Commitment",
         "Subscription",
         "Decision",
@@ -47,6 +48,7 @@ class Proposal(BaseModel):
         "Department",
         "Opening",
     ]
+    version: UUID | None = None
     reference: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._/-]{1,59}$")
     description: str = Field(min_length=3, max_length=200)
     amount: Decimal = Field(default=Decimal(0), ge=0, max_digits=14, decimal_places=2)
@@ -95,7 +97,7 @@ async def validate(db, p, rows):
     )
     ensure(not p.due or p.due >= p.effective, "Due before effective date")
     ensure(
-        p.amount > 0 or p.kind in ("Decision", "Branch", "Department"), "Enter a positive amount"
+        p.amount > 0 or p.kind in ("Decision", "Branch", "Department", "Revision"), "Enter a positive amount"
     )
     ensure(
         (p.bank is not None) == (p.kind in ("Opening", "Settlement")),
@@ -123,6 +125,7 @@ async def validate(db, p, rows):
         "Depreciation": ["Asset"],
         "Retirement": ["Asset"],
         "Department": ["Branch"],
+        "Revision": ["Budget"],
         "Commitment": ["Budget"],
         "Subscription": ["Budget"],
         "Bill": ["Subscription", "Commitment", "Budget"],
@@ -143,9 +146,10 @@ async def validate(db, p, rows):
             ancestor and ancestor["effective"] <= str(p.effective) <= ancestor["due"],
             "Outside approved budget",
         )
+    ensure((p.kind == "Revision") == (p.version is not None), "Supply the current budget version only for revisions")
     if not p.parent:
         ensure(
-            p.kind not in ("Settlement", "Depreciation", "Department", "Reversal", "Retirement"),
+            p.kind not in ("Revision", "Settlement", "Depreciation", "Department", "Reversal", "Retirement"),
             "Select an approved source",
         )
         return
@@ -155,6 +159,13 @@ async def validate(db, p, rows):
         "Invalid or unapproved source",
     )
     ensure(str(p.effective) >= x["effective"], "Predates source")
+    if p.kind == "Revision":
+        ensure(x["version"] == str(p.version), "Budget changed. Submit a fresh revision.")
+        ensure(str(p.effective) <= x["due"] and str(today()) <= x["due"], "Budget window ended")
+        ensure(str(p.effective) == str(today()) and not p.due, "Use today's date for a revision")
+        ensure(p.amount != Decimal(x["cap"]), "Enter a different ceiling")
+        ensure(p.amount >= used(rows, x, ["Commitment", "Bill", "Asset"]), "Below reserved amount")
+        return
     if p.kind == "Retirement":
         ensure(p.amount == Decimal(x["amount"]), "Confirm the original equipment cost")
         ensure(not any(r["kind"] == "Retirement" and (r["review"] or {}).get("approve")
@@ -200,11 +211,11 @@ async def validate(db, p, rows):
         if p.kind == "Subscription":
             from app.services.trade import month
 
-            ensure(
-                month(p.effective) + p.months - 1 <= month(date.fromisoformat(x["due"])),
-                "Subscription exceeds budget period",
-            )
-        ensure(used(rows, x, kinds) + amount <= Decimal(x["amount"]), "Exceeds available amount")
+            from calendar import monthrange
+            year, m = divmod(month(p.effective) + p.months - 1, 12)
+            final = date(year, m+1, min(p.effective.day, monthrange(year, m+1)[1]))
+            ensure(final <= date.fromisoformat(x["due"]), "Subscription exceeds budget period")
+        ensure(used(rows, x, kinds) + amount <= Decimal(x.get("cap",x["amount"])), "Exceeds available amount")
 
 
 @router.get("")
@@ -230,7 +241,7 @@ async def state(db: AsyncSession = session, user: User = reader):
                 agenda.append(nxt)
         if x["kind"] in ("Bill", "Asset", "Invoice", "Budget", "Commitment"):
             x["remaining"] = str(
-                Decimal(x["amount"])
+                Decimal(x.get("cap",x["amount"]))
                 - used(
                     rows,
                     x,
@@ -288,7 +299,7 @@ async def review_in_transaction(db, item, d, user):
         "Independent decision required on a pending item",
     )
     ensure(d.reason.strip(), "Document the decision")
-    p = Proposal.model_validate({k: x[k] for k in Proposal.model_fields})
+    p = Proposal.model_validate({k: x[k] for k in Proposal.model_fields if k in x})
     receipt = dict(id=str(item), reviewer=str(user.id), **d.model_dump())
     if d.approve:
         await enforce(db, x["author"], "trade.submit")

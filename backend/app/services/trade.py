@@ -39,6 +39,14 @@ async def register(db):
         tree[x["parent"]].append(x)
         if x["kind"] == "Reversal" and (x["review"] or {}).get("approve"):
             results[x["parent"]]["reversed"] = True
+    for budget in results.values():
+        if budget["kind"] == "Budget" and (budget["review"] or {}).get("approve"):
+            revisions = [r for r in tree[budget["id"]] if r["kind"] == "Revision"
+                         and (r["review"] or {}).get("approve")]
+            # Each revision targets a unique prior version, independent of submission order.
+            replaced = {r["version"] for r in revisions}
+            current = next((r for r in revisions if r["id"] not in replaced), budget)
+            budget.update(cap=current["amount"], version=current["id"])
     return Register(results, tree)
 
 

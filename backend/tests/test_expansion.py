@@ -76,3 +76,37 @@ def test_network_boundaries():
     assert [x["id"] for x in graph["nodes"]] == ["2","1","3","0"]
     assert graph["nodes"][-1]["depth"] == 2 and not graph["partial"]
     assert trace_network(rows, rows["2"], limit=2)["partial"]
+
+
+@pytest.mark.asyncio
+async def test_budget_revisions(client, officer_headers, treasurer_headers):
+    from app.services.controls import today
+    from datetime import timedelta
+
+    root = "/api/v1/enterprise"
+    async def propose(kind, ref, amount, code=200, **extra):
+        body = dict(kind=kind, reference=ref, amount=amount, description="Updated plan",
+                    effective=str(today()), **extra)
+        res = await client.post(root, headers=officer_headers, json=body)
+        assert res.status_code == code, res.text
+        return res.json().get("id")
+
+    async def approve(key, code=200):
+        res = await client.post(root+"/review/"+key, headers=treasurer_headers,
+                                json=dict(approve=True, reason="Checked"))
+        assert res.status_code == code, res.text
+
+    budget = await propose("Budget","BG",100,due=str(today()+timedelta(days=60)))
+    await approve(budget)
+    await approve(await propose("Commitment","CO",60,parent=budget))
+    await propose("Revision","RA",59,409,parent=budget,version=budget)
+    a = await propose("Revision","RB",70,parent=budget,version=budget)
+    b = await propose("Revision","RC",120,parent=budget,version=budget)
+    await approve(a)
+    await approve(b,409)
+    await propose("Commitment","CC",11,409,parent=budget)
+    await approve(await propose("Revision","RD",110,parent=budget,version=a))
+    await approve(await propose("Commitment","CE",50,parent=budget))
+    items = (await client.get(root,headers=officer_headers)).json()["rows"]
+    item = next(r for r in items if r["id"]==budget)
+    assert item["cap"] == "110" and item["amount"] == "100" and item["remaining"] == "0"

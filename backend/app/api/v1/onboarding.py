@@ -571,7 +571,7 @@ async def structure(db: AsyncSession = session, user: User = reader):
             and b["parent"] in children
             and b["effective"] <= str(today()) <= b["due"]
         ]
-        capacity = sum((Decimal(b["amount"]) for b in budgets), Decimal(0))
+        capacity = sum((Decimal(b["cap"]) for b in budgets), Decimal(0))
         allocated = sum(
             (used(rows, b, ["Commitment", "Bill", "Asset"]) for b in budgets), Decimal(0)
         )

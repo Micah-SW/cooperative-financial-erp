@@ -57,3 +57,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 14. Compare historical ledger balances by posting cutoff or effective date
 
 99/184 (53.8%). Historical replay advances from 1 to 2. Compare two Addis Ababa day-ends, including or excluding later postings. Verify both trial balances. Names use current labels and nonfinancial operational history remains incomplete.
+
+## 15. Require independent review and current ceilings for budget revisions
+
+99/184 (53.8%). Budget coverage stays at 3 pending broader enforcement across modules. Keep original ceilings, reject stale revisions and reductions below reservations, and validate the exact final subscription date. Budget and trade tests passed.
