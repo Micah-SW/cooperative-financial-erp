@@ -34,6 +34,16 @@
 
 ## Latest local verification
 
+### Go operations and Wanza schema repair
+
+The seven [operator tools](../../tools/ops/README.md) passed Go tests, vet, two race-detector runs and builds for Linux, Windows and macOS. The 28 affected backend checks included delivery from a compiled Windows gateway to an isolated ERP. The disposable recovery drill matched 111 rows and one encrypted document and verified retrieval after sign-in. The operator tools extend the [feature roadmap](capability-review.md).
+
+Sentinel found a retained Wanza API expecting `20261027_0001` and reporting an unknown revision. PostgreSQL already held `20261230_0001`. The application role lacked SELECT on `coop.alembic_version`. Restoring that read permission and replacing the stale backend image brought Sentinel, readiness and the database into agreement. No migration record was edited. The ledger balanced at ETB 5,241,568 per side and the audit check verified 2,652 records with zero external checkpoints.
+
+For a similar alert, compare the deployed image with the migration head and verify the application role can read the single version row. Follow the [setup guide](setup.md) for migration and role provisioning. Keep the application role read-only on this table. Production probes reject absent, ambiguous and mismatched heads. The retained demo repair passed 19 focused checks. A fresh Wanza run now checks the reported schema before declaring success.
+
+### Prior capability assessment
+
 The [capability review](capability-review.md) covers implementation through `3ed9c9d`. The [milestone log](roadmap-progress.md) records the changes and follow-up checks through `df40930`. These results come from local runs with synthetic data.
 
 | Check | Evidence | Scope |

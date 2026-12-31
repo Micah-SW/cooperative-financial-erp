@@ -2,15 +2,28 @@
 
 [![ERP tests](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/tests.yml)
 [![PostgreSQL checks](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/postgres.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/postgres.yml)
+[![Go operations](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/operations.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/operations.yml)
 [![Documentation checks](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/docs.yml)
 
 A self-hosted ERP for Ethiopian cooperatives that collect member savings, rent commercial property and oversee construction. Follow a deposit from the bank statement to a member receipt, check what cash remains after commitments and bring the underlying entries to a board meeting. Accounts are kept in Ethiopian birr (ETB).
 
 **Staging candidate** · [Owner’s guide](docs/business/owners-guide.md) · [Try the demo](#run-the-rehearsal) · [Launch checklist](docs/business/launch-checklist.md) · [Installation](docs/operations/setup.md) · [Documentation](docs/README.md)
 
-## What changed this round
+## Product roadmap
 
-The [46-capability review](docs/operations/capability-review.md) moved from **89 to 108 of 184 points (48.4% to 58.7%)**. This measures estimated feature coverage. The [launch checklist](docs/business/launch-checklist.md) tracks the separate decision to use live records.
+**58.7% was the estimated feature completion rate for the original roadmap at the last assessment.** The team scored 46 planned capabilities from zero to four, earning 108 of 184 possible points. Partial implementations earn partial credit. This figure predates the seven Go tools below. It measures planned functionality only. Test results appear in [Automated checks](#automated-checks), and deployment approval follows the [launch checklist](docs/business/launch-checklist.md).
+
+| Roadmap phase | Available today | Still planned or awaiting validation |
+|---|---|---|
+| Enterprise foundation | Accounting controls, budgets, commitments, assets, cashier close and historical imports | Reconcile legacy loans and member histories, extend spending controls and verify off-site recovery |
+| Intelligence foundation | Forecast comparisons, bank matching, board reports and live monitoring | Validate forecasts against real records and measure matching accuracy across banks |
+| Competitive differentiation | Cash simulations, construction progress, property layouts, decision tracking and transaction links | Model complex project schedules, process multilingual documents and expand historical replay |
+| Enterprise experience | Auditor workflows, partner links, member appointments and offline branch requests | Persistent partner accounts, technician attachment sync and branch-wide data isolation |
+| Advanced intelligence | Experimental neural benchmarks, service interval estimates and structured reporting questions | Validate models on operational data, optimize project portfolios and certify additional integrations |
+
+[Explore all 46 capabilities and their remaining work](docs/operations/capability-review.md) · [Review implementation milestones](docs/operations/roadmap-progress.md)
+
+## Workflows to try
 
 | Team | What to try in the pilot |
 |---|---|
@@ -100,11 +113,21 @@ pwsh -NoProfile -File scripts/wanza.ps1 -CheckBrowser
 
 The launcher creates an isolated database, loads fictional records, checks the ledger and audit trail, restores a copy and opens five role workspaces in Chrome. It removes the temporary project on exit. Add `-Keep` to explore the demo afterward. Follow the [Wanza guide](docs/business/wanza-rehearsal.md) for local sign-in and cleanup.
 
-## Operator tools
+## Seven new Go tools
 
-The [Go operations guide](tools/ops/README.md) covers seven optional tools. Run `erp help` for commands. Operators can monitor readiness, verify archive checksums, rehearse recovery and inspect a read-only ledger snapshot. Planners can compare 13-week cash scenarios. Branch officers can queue encrypted operational requests offline and deliver them to the existing review inbox after reconnecting.
+The [operator guide](tools/ops/README.md) covers installation, commands and limits. The ERP runs independently of these tools. Use `erp help` for the combined CLI or run each tool separately.
 
-The gateway requires an approved branch assignment and an online officer session to synchronize. Review decisions and financial posting stay in the ERP.
+| Tool | What it does | Evidence from this round |
+|---|---|---|
+| **ERP Sentinel** | Checks API health, database access, schema version, disk space and optional vault and backup paths | Detected a stale demo backend and missing read access to the migration record. After repair, the API and database agreed on revision `20261230_0001`. |
+| **Vault Guardian** | Checks archive digests and runs a separate synthetic recovery drill | Restored 111 rows and one encrypted document on a second cluster on the same host. Sign-in and authenticated download succeeded. |
+| **Ledger Inspector** | Checks journal balance and audit link continuity from a read-only export | Matched 1,475 entries, 4,040 lines and ETB 5,241,568 per side against PostgreSQL. |
+| **ERP CLI** | Provides one entry point for operators and local diagnostics | Built standalone Windows executables and verified the command dispatcher. |
+| **Simulation Engine** | Models 13 weeks of cash, delayed collections and project overruns | Ran 100,000 synthetic trials. A fixed seed reproduced the same results across worker counts. |
+| **Live Operations Monitor** | Displays recent latency, incidents and recoveries in a terminal | Captured the schema alert on consecutive live probes. |
+| **Offline Branch Gateway** | Encrypts operational requests locally and syncs them to independent reviewers | Verified delivery from a Windows client to a temporary ERP. Tested lost connections, duplicate retries and changed assignments. |
+
+The gateway requires an approved branch assignment and an authenticated officer to synchronize. Approval decisions, payments and permission changes stay online.
 
 ## Automated checks
 
@@ -124,7 +147,9 @@ The jobs need no deployment secrets. When reproducing the database checks locall
 
 ## Evaluating this release
 
-The latest local checks passed 56 focused backend tests, 13 PostgreSQL tests, 21 browser tests and the production build. A disposable recovery rehearsal restored 111 application rows and one encrypted document to a separate cluster and vault on the same host. An authenticated download confirmed the document was readable.
+Local verification for the Go tools included two race-detector passes, Linux, Windows and macOS builds, and 28 affected backend tests. After the Wanza repair, 19 targeted health and migration checks passed and the ERP verified all 2,652 audit records in the running demo.
+
+Earlier local checks passed 56 focused backend tests, 13 PostgreSQL tests, 21 browser tests and the production build. A disposable recovery rehearsal restored 111 application rows and one encrypted document to a separate cluster and vault on the same host. An authenticated download confirmed the document was readable.
 
 The separate two-year Wanza rehearsal verified 2,646 audit records and equal debit and credit totals of ETB 5,241,568. The restored database passed the same checks in the same PostgreSQL cluster. [Review the release findings and remaining checks](docs/operations/release-review.md).
 
@@ -138,6 +163,7 @@ Start with the [isolated rehearsal or local installation](docs/operations/setup.
 | --- | --- |
 | [frontend](frontend/) | Web application, shared controls, translations and browser tests |
 | [backend](backend/) | API, business rules, database migrations and tests |
+| [tools/ops](tools/ops/) | Go operator tools, example simulation plan and read-only ledger export |
 | [scripts](scripts/) | Backup, restoration and release rehearsal |
 | [docker-compose.yml](docker-compose.yml) | Current local deployment configuration |
 | [docs](docs/README.md) | Business guides, operations, engineering and archived plans |
