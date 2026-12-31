@@ -72,6 +72,8 @@ export const MemberPortalPage: React.FC = () => {
           setKycForm({
             id_type: profileData.kyc.id_type || 'NATIONAL_ID',
             id_number: profileData.kyc.id_number || '',
+            id_issue_date: profileData.kyc.id_issue_date ?? null,
+            id_expiry_date: profileData.kyc.id_expiry_date ?? null,
             emergency_contact_name: profileData.kyc.emergency_contact_name || '',
             emergency_contact_phone: profileData.kyc.emergency_contact_phone || '',
             emergency_contact_relationship: profileData.kyc.emergency_contact_relationship || '',
@@ -257,10 +259,10 @@ export const MemberPortalPage: React.FC = () => {
         />
         <KpiCard
           title={language === 'am' ? 'የKYC ማረጋገጫ ሁኔታ' : 'KYC Verification Status'}
-          value={profile.kyc?.verification_status || '—'}
+          value={profile.kyc?.renewal_status || profile.kyc?.verification_status || '—'}
           icon={ShieldCheck}
           isLoading={loading}
-          variant={profile.kyc?.verification_status === 'VERIFIED' ? 'success' : 'warning'}
+          variant={!profile.kyc?.renewal_status && profile.kyc?.verification_status === 'VERIFIED' ? 'success' : 'warning'}
         />
       </div>
 
@@ -328,8 +330,8 @@ export const MemberPortalPage: React.FC = () => {
                 <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 {language === 'am' ? 'የአባል KYC መረጃ' : 'KYC Profile Verification'}
               </h3>
-              <Badge variant={profile.kyc?.verification_status === 'VERIFIED' ? 'success' : 'warning'}>
-                {profile.kyc?.verification_status || '—'}
+              <Badge variant={!profile.kyc?.renewal_status && profile.kyc?.verification_status === 'VERIFIED' ? 'success' : 'warning'}>
+                {profile.kyc?.renewal_status || profile.kyc?.verification_status || '—'}
               </Badge>
 
             </div>
@@ -339,6 +341,7 @@ export const MemberPortalPage: React.FC = () => {
                 <span className="text-slate-500">{language === 'am' ? 'የመታወቂያ ዓይነት' : 'ID Document'}:</span>
                 <span className="font-medium text-slate-800 dark:text-slate-200">
                   {profile.kyc?.id_type || '—'}
+                  {profile.kyc?.id_expiry_date && <small> · {profile.kyc.id_expiry_date}</small>}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
@@ -446,7 +449,18 @@ export const MemberPortalPage: React.FC = () => {
             </FormField>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <FormField label={language === 'am' ? 'የተሰጠበት ቀን' : 'ID issue date'}>
+                <input className="bg-transparent border rounded-lg p-2" type="date" value={kycForm.id_issue_date ?? ''}
+                  onChange={e=>setKycForm({...kycForm,id_issue_date:e.target.value || null})}/>
+              </FormField>
+              <FormField label={language === 'am' ? 'የሚያበቃበት ቀን' : 'ID expiry date'}>
+                <input className="bg-transparent border rounded-lg p-2" type="date" min={kycForm.id_issue_date || undefined} value={kycForm.id_expiry_date ?? ''}
+                  onChange={e=>setKycForm({...kycForm,id_expiry_date:e.target.value || null})}/>
+              </FormField>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <FormField label={language === 'am' ? 'የአደጋ ጊዜ ተጠሪ ስም *' : 'Emergency Contact Name *'}>
               <input
                 type="text"

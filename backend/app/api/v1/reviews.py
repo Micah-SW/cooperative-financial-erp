@@ -74,6 +74,12 @@ async def sources(db, period):
         tasks[f"settlement/{row.id}"] = (f"Settlement · {row.status} · ETB {row.total_approved_amount:,.2f}", "/executive?tab=Settlements")
     now = today()
     horizon = now + timedelta(days=(await rules(db)).renewal_notice_days)
+    for kyc in await db.scalars(select(MemberKYC).where(
+        MemberKYC.verification_status == "VERIFIED", MemberKYC.id_expiry_date <= horizon
+    )):
+        label = "Expired" if kyc.id_expiry_date < now else "Renewal due"
+        tasks[f"identity/{kyc.id}/{kyc.id_expiry_date}"] = (
+            f"{label} · ID expiry {kyc.id_expiry_date} · {str(kyc.member_id)[:8]}", f"/members/{kyc.member_id}")
     for kyc in await db.scalars(select(MemberKYC).where(MemberKYC.verification_status=="PENDING")):
         tasks[f"identity/{kyc.id}"] = (f"Identity review · {kyc.created_at.date()} · {str(kyc.id)[:8]}", "/executive?tab=Members")
     for invoice in await db.scalars(select(RentInvoice).where(RentInvoice.status.in_(["ISSUED","PARTIALLY_PAID","OVERDUE"]), RentInvoice.due_date<now)):

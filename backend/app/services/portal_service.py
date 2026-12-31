@@ -47,6 +47,7 @@ class PortalService:
                 select(Member)
                 .options(selectinload(Member.kyc), selectinload(Member.shares))
                 .where(Member.id == user.member_id)
+                .execution_options(populate_existing=True)
             )
             member = (await db.execute(member_stmt)).scalar_one_or_none()
             if member:
@@ -86,6 +87,14 @@ class PortalService:
 
         kyc_data = KYCResponse.model_validate(member.kyc) if member.kyc else None
 
+        if kyc_data and kyc_data.verification_status == 'VERIFIED' and kyc_data.id_expiry_date:
+            from app.services.controls import today, rules
+            days = (kyc_data.id_expiry_date - today()).days
+            if days < 0:
+                kyc_data.renewal_status = "Expired"
+            elif days <= (await rules(db)).renewal_notice_days:
+                kyc_data.renewal_status = "Renewal due"
+
         return MemberPortalProfileResponse(
             member_id=member.id,
             member_number=member.member_number,
@@ -107,9 +116,24 @@ class PortalService:
         """Submit or update member KYC details."""
         member = await self.get_user_member(db, user_id)
 
-        stmt = select(MemberKYC).where(MemberKYC.member_id == member.id)
+        from app.services.controls import today
+        await db.scalar(select(Member.id).where(Member.id == member.id).with_for_update())
+        stmt = select(MemberKYC).where(MemberKYC.member_id == member.id).with_for_update().execution_options(populate_existing=True)
         kyc = (await db.execute(stmt)).scalar_one_or_none()
 
+        if kyc:
+            for field in ("id_issue_date", "id_expiry_date", "id_document_url"):
+                if field not in kyc_in.model_fields_set:
+                    setattr(kyc_in, field, getattr(kyc,field))
+            if kyc.id_expiry_date and not kyc_in.id_expiry_date and (
+                kyc.id_number == kyc_in.id_number and kyc.id_type == kyc_in.id_type
+            ):
+                raise ValidationError("Supply an expiry date for the existing document.")
+        issued, expiry = kyc_in.id_issue_date, kyc_in.id_expiry_date
+        if issued and (issued > today() or (expiry and issued > expiry)):
+            raise ValidationError("Check the document issue and expiry dates.")
+        if expiry and expiry < today():
+            raise ValidationError("Please provide a current identity document.")
         now = datetime.now(UTC)
         if kyc:
             kyc.id_type = kyc_in.id_type

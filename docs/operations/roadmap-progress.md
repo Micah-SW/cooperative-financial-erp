@@ -93,3 +93,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 23. Preserve exact reconciliation for historical credits without account metadata
 
 105/184 (57.1%). Coverage remains unchanged. Match the existing link validation for missing account metadata while blocking known account conflicts. Exact linking and remittance tests passed. Browser tests cover statement totals, change reports and clearing stale replay output.
+
+## 24. Preserve identity dates and route expiring documents for renewal
+
+106/184 (57.6%). Identity and documents advance from 2 to 3. Apply the policy notice window, reject expired documents and invalid dates, refresh the member profile, and keep omitted dates on updates. Binding evidence to specific document revisions remains open.

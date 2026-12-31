@@ -45,6 +45,7 @@ class KYCVerifyRequest(BaseModel):
 
 
 class KYCResponse(BaseModel):
+    renewal_status: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

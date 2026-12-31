@@ -129,6 +129,24 @@ async def test_module1_portal_and_kyc_and_passbook(
     assert resp.status_code == 200
     assert resp.json()["verification_status"] == "VERIFIED"
 
+    from app.services.controls import today
+    from datetime import timedelta
+    from app.api.v1.reviews import sources
+    past = str(today()-timedelta(days=1))
+    soon = str(today()+timedelta(days=5))
+    for extra in [dict(id_issue_date=soon), dict(id_expiry_date=past)]:
+        res = await client.put("/api/v1/portal/kyc",json=dict(kyc_payload,**extra),headers=member_headers)
+        assert res.status_code == 422, res.text
+    for extra in [dict(id_expiry_date=soon), {}]:
+        res = await client.put("/api/v1/portal/kyc",json=dict(kyc_payload,**extra),headers=member_headers)
+        assert res.json()["id_expiry_date"] == soon and res.json()["verification_status"]=="PENDING"
+    res = await client.post(f"/api/v1/portal/kyc/{member.id}/verify",
+                            json={"verification_status":"VERIFIED"},headers=admin_headers)
+    assert res.status_code == 200, res.text
+    profile = await client.get("/api/v1/portal/me", headers=member_headers)
+    assert profile.json()["kyc"]["renewal_status"] == "Renewal due"
+    tasks = await sources(db_session,str(today())[:7])
+    assert any(key.startswith("identity/") and key.endswith(soon) for key in tasks)
     # 6. GET /portal/passbook
     resp = await client.get("/api/v1/portal/passbook", headers=member_headers)
     assert resp.status_code == 200

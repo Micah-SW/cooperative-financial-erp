@@ -8,6 +8,7 @@ export interface KYCData {
   id_number: string;
   id_issue_date?: string | null;
   id_expiry_date?: string | null;
+  renewal_status?: string | null;
   id_document_url?: string | null;
   emergency_contact_name: string;
   emergency_contact_phone: string;
