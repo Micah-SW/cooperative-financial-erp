@@ -153,3 +153,35 @@ async def test_duplicate_privacy(client, db_session, admin_user, auditor_headers
     assert "912345678" not in res.text and "@example.org" not in res.text
     report = await client.get("/api/v1/onboarding/health", headers=auditor_headers)
     assert report.json()["assurance"]["issues"]["potential_duplicate_groups"] == 2
+
+
+@pytest.mark.asyncio
+async def test_appointment(client, db_session, member_user, admin_user, officer_headers, member_headers):
+    from app.models import Member
+    from app.services.controls import today
+    from datetime import timedelta
+
+    m = Member(member_number="VIS01", phone="0900000000", full_name="Demo visitor",
+               date_joined=today(), created_by=admin_user.id)
+    db_session.add(m)
+    await db_session.flush()
+    member_user.member_id = m.id
+    await db_session.commit()
+    root = "/api/v1/onboarding/appointments"
+    offer = dict(day=str(today()+timedelta(days=1)), time="09:30", location="Reception")
+    assert (await client.post(root, headers=member_headers, json=offer)).status_code == 403
+    for code in [200,409]:
+        response = await client.post(root, headers=officer_headers, json=offer)
+        assert response.status_code == code, response.text
+    slot = (await client.get(root,headers=member_headers)).json()["slots"][0]
+    assert "owner" not in slot and "member" not in slot
+    url = root+"/"+slot["id"]
+    for code in [200,409]:
+        res = await client.post(url, headers=member_headers, json=dict(previous=slot["previous"],action="Book"))
+        assert res.status_code == code, res.text
+    latest = (await client.get(root,headers=officer_headers)).json()["slots"][0]
+    assert latest["member"] == str(m.id)
+    res = await client.post(url, headers=officer_headers, json=dict(previous=latest["previous"], action="Complete"))
+    assert res.status_code == 409
+    res = await client.post(url, headers=member_headers,json=dict(previous=latest["previous"],action="Cancel"))
+    assert res.json()["status"] == "Cancelled"

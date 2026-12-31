@@ -52,6 +52,7 @@ export function Inquiries({ personal = false }: { personal?: boolean }) {
   return (
     <div className="board-book">
       <section className="desk-panel">
+        <Appointments personal={personal} />
         <h2>{personal ? 'My service requests' : 'Member requests'}</h2>
         {err && <p role="alert">{err}</p>}
         {data && personal && (
@@ -325,4 +326,35 @@ function ReleaseReview({ release }: { release: string }) {
       </details>;
     })}
   </section>;
+}
+
+
+type Visit = {id:string; previous:string; status:string; start:string; future:boolean; member?:string; location:string; available:boolean};
+function Appointments({personal}:{personal:boolean}) {
+  const {data,err,busy,post} = useList<{slots:Visit[]}>('appointments');
+  return <details className="book-item">
+    <summary>Office appointments · Addis Ababa time</summary>
+    <p>Half-hour appointments. One upcoming booking per member. Cancellations close the slot. Staff can offer the time again.</p>
+    {!personal && <form className="book-fields" onSubmit={e => post(e,'/onboarding/appointments')}>
+      <label>Visit date<input type="date" required name="day"/></label>
+      <label>Start time<input type="time" step={1800} required name="time"/></label>
+      <label>Office location<input name="location" required minLength={3} maxLength={90}/></label>
+      <button disabled={busy}>Publish time</button>
+    </form>}
+    {err && <p role="alert">{err}</p>}
+    {data?.slots?.length === 0 && <p>No appointments to show.</p>}
+    {data?.slots?.map(s => <article key={s.id} className="book-item">
+      <strong>{s.start.replace('T',' ')} · {s.location}</strong>
+      <p>{s.status}{!s.available && ' · Contact office'} {s.member && <Link to={'/members/'+s.member}>Open member ↗</Link>}</p>
+      <div className="book-tools">
+        {(personal ? s.future && ['Open','Booked'].includes(s.status) ? [s.status === 'Open' ? 'Book' : 'Cancel'] : []
+          : s.status === 'Booked' && !s.future ? ['Complete','Cancel'] : ['Open','Booked'].includes(s.status) ? ['Cancel'] : []
+        ).map(action => <form key={action} onSubmit={e => post(e,'/onboarding/appointments/'+s.id)}>
+          <input type="hidden" name="previous" value={s.previous}/>
+          <input type="hidden" name="action" value={action}/>
+          <button disabled={busy}>{action} appointment</button>
+        </form>)}
+      </div>
+    </article>)}
+  </details>;
 }

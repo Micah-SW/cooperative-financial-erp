@@ -69,3 +69,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 17. Identify shared contact and identity records without exporting sensitive values
 
 101/184 (54.9%). Data quality advances from 2 to 3. Report daily duplicate groups and link current candidates to individual member review. No automatic merges. Organization-wide remediation and report quality indicators remain open.
+
+## 18. Publish office visits and let linked members book and cancel appointments
+
+102/184 (55.4%). Member self-service advances from 2 to 3. Allow one upcoming half-hour appointment, validate office availability, prevent conflicting actions and keep an event history. Cancellation closes a slot until staff offer a new one. Verified cards remain open.

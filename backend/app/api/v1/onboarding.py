@@ -811,3 +811,119 @@ async def setup_guide(db, batches):
     ]
     return {"profile": dict(**profile.payload, id=str(profile.id)) if profile else None,
             "checks": [dict(name=n, observed=ok, instruction=i) for n,ok,i in checks]}
+
+
+appointment_user = Depends(require_role(UserRole.MEMBER, UserRole.OFFICER, UserRole.ADMIN))
+
+
+class Slot(BaseModel):
+    day: date
+    time: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):(?:00|30)$")
+    location: str = Field(min_length=3, max_length=90)
+
+
+class Booking(BaseModel):
+    action: Literal["Book", "Cancel", "Complete"]
+    previous: UUID
+
+
+def local_clock():
+    from datetime import datetime, timezone, timedelta
+    return datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%dT%H:%M")
+
+
+async def appointment_rows(db):
+    from datetime import timedelta
+
+    events = await db.scalars(select(Control).where(
+        Control.kind.in_(["office-slot","office-visit"]),
+        Control.through >= today()-timedelta(days=30)
+    ).order_by(Control.created_at.desc(), Control.id.desc()))
+    slots = []
+    latest_action = {}
+    for event in events:
+        if event.kind == "office-slot":
+            slots.append(event)
+        else:
+            latest_action.setdefault(event.payload["slot"], event)
+    now = local_clock()
+    active = set(await db.scalars(select(User.id).where(
+        User.is_active.is_(True), User.role.in_(["ADMIN","OFFICER"]))))
+    result = []
+    for slot in slots:
+        key = str(slot.id)
+        last = latest_action.get(key)
+        start = str(slot.through)+"T"+slot.payload["time"]
+        status = last.payload["status"] if last else "Open"
+        result.append(dict(id=key, start=start, location=slot.payload["location"],
+                           owner=str(slot.author), available=slot.author in active,
+                           member=last.payload["member"] if last else None,
+                           previous=str(last.id) if last else key, status=status, future=start>now))
+    return sorted(result, key=lambda r:r["start"])
+
+
+@router.get("/appointments")
+async def appointments(db: AsyncSession = session, user: User = appointment_user):
+    result = []
+    personal = user.role == "MEMBER"
+    if personal:
+        ensure(user.member_id, "Link a member account first")
+    for slot in await appointment_rows(db):
+        if personal:
+            if slot["member"] != str(user.member_id) and not (
+                slot["available"] and slot["future"] and slot["status"] == "Open"
+            ):
+                continue
+            slot.pop("owner")
+            slot.pop("member")
+        elif user.role != "ADMIN" and slot["owner"] != str(user.id):
+            continue
+        result.append(slot)
+    return {"slots":result}
+
+
+@router.post("/appointments")
+async def offer(p: Slot, db: AsyncSession = session,
+                user: User = Depends(require_role(UserRole.OFFICER, UserRole.ADMIN))):
+    from datetime import timedelta
+
+    await lock(db, exclusive=True)
+    start = str(p.day)+"T"+p.time
+    ensure(local_clock() < start and p.day <= today()+timedelta(days=90),
+           "Offer a future time within 90 days")
+    ensure(len(p.location.strip()) >= 3, "Enter a location")
+    ensure(not any(x["owner"] == str(user.id) and x["start"] == start and x["status"] != "Cancelled"
+                   for x in await appointment_rows(db)), "You already have an appointment at this time")
+    await record(db, "office-slot", user.id, p.model_dump(mode="json"), through=p.day)
+    await db.commit()
+    return {"saved":True}
+
+
+@router.post("/appointments/{slot}")
+async def book_visit(slot: UUID, p: Booking, db: AsyncSession = session, user: User = appointment_user):
+    await lock(db, exclusive=True)
+    rows = await appointment_rows(db)
+    x = next((s for s in rows if s["id"] == str(slot)), None)
+    ensure(x and x["previous"] == str(p.previous), "Slot changed. Refresh appointments.")
+    member_id = x["member"]
+    if user.role == "MEMBER":
+        ensure(user.member_id, "Link a member account first")
+        member_id = str(user.member_id)
+        if p.action == "Book":
+            ensure(x["future"] and x["available"] and x["status"] == "Open", "Slot unavailable")
+            ensure(not any(s["member"] == member_id and s["future"] and s["status"] == "Booked"
+                           for s in rows), "Cancel your existing booking before booking again")
+        else:
+            ensure(p.action == "Cancel" and x["member"] == member_id and x["future"]
+                   and x["status"] == "Booked", "Booking unavailable")
+    else:
+        ensure(user.role == "ADMIN" or x["owner"] == str(user.id), "Unavailable appointment")
+        ensure((p.action == "Cancel" and x["status"] in ("Booked","Open"))
+               or (p.action == "Complete" and x["status"] == "Booked" and not x["future"]),
+               "Invalid appointment transition")
+    status = {"Book":"Booked", "Cancel":"Cancelled", "Complete":"Completed"}[p.action]
+    await record(db, "office-visit", user.id, dict(slot=str(slot),member=member_id,
+                 previous=x["previous"], status=status), key="visit/"+x["previous"],
+                 through=date.fromisoformat(x["start"][:10]))
+    await db.commit()
+    return {"status":status}
