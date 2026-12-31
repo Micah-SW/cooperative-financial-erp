@@ -187,7 +187,7 @@ try {
     const canvas = document.createElement('canvas');
     canvas.width = 800;
     canvas.height = 300;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
     ctx.fillStyle = 'white';
     ctx.fillRect(0,0,800,300);
     ctx.fillStyle = 'black';

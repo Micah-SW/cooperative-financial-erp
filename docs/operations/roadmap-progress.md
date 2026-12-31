@@ -45,3 +45,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 11. Recognize scanned invoices locally with explicit review before draft entry
 
 96/184 (52.2%). Document processing advances from 1 to 2. Bundle English OCR on the same origin, restrict WebAssembly to the worker response, clear stale drafts, and test image extraction. General document classification, PDF and multilingual extraction remain open.
+
+## 12. Guide organization onboarding using live records and versioned registration details
+
+97/184 (52.7%). Organization onboarding advances from 2 to 3. Nine checks cover registration, approved policy, staffing, access, units, bank, contribution schedule, budget and migration. Fiscal start is descriptive. Correct JavaScript syntax in the container OCR test. Local checks passed for 29 backend and 19 browser tests.

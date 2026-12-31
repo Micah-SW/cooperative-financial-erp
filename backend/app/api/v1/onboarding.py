@@ -118,6 +118,7 @@ async def state(db: AsyncSession = session, user: User = reader):
                     }
                 )
     return {
+        "guide": await setup_guide(db, batches),
         "permissions": permissions,
         "owners": await owners(db),
         "categories": CATEGORIES,
@@ -750,3 +751,56 @@ async def set_position(p: ReportingLine, db: AsyncSession = session,
     key = str(row.id)
     await db.commit()
     return {"id": key}
+
+
+class OrganizationProfile(BaseModel):
+    legal_name: str = Field(min_length=3, max_length=120)
+    legal_form: str = Field(min_length=3, max_length=80)
+    registration: str = Field(min_length=3, max_length=60)
+    fiscal_start: date
+    previous: str = Field(default="", max_length=36)
+
+
+@router.post("/profile")
+async def save_profile(p: OrganizationProfile, db: AsyncSession = session, user: User = admin):
+    ensure(all(len(v.strip()) >= 3 for v in (p.legal_name, p.legal_form, p.registration)),
+           "Provide legal name, legal form and registration reference")
+    await lock(db, exclusive=True)
+    prior = await latest(db, "org-profile")
+    ensure(p.previous == (str(prior.id) if prior else ""), "Organization profile changed. Reload first.")
+    await record(db, "org-profile", user.id, p.model_dump(mode="json"))
+    await db.commit()
+    return {"saved": True}
+
+
+async def setup_guide(db, batches):
+    from app.services.trade import accepted
+
+    profile = await latest(db, "org-profile")
+    policy = await latest(db, "policy")
+    config = await rules(db)
+    roles = set(await db.scalars(select(User.role).where(User.is_active.is_(True))))
+    units = accepted(await register(db))
+    kinds = {u["kind"] for u in units}
+    bank = await db.scalar(select(BankAccount.id).where(BankAccount.is_active.is_(True)).limit(1))
+    calendar = await db.scalar(select(ContributionSchedule.id).where(
+        ContributionSchedule.is_active.is_(True), ContributionSchedule.period_start_date <= today(),
+        ContributionSchedule.period_end_date >= today()).limit(1))
+    checks = [
+        ("Organization details", bool(profile), "Enter registration details and the fiscal year start below."),
+        ("Approved policy", bool(policy) and config.name != "Cooperative",
+         "Review the name, contribution amounts, deadlines and governance rules under Executive → Rules."),
+        ("Staff coverage", {"ADMIN","OFFICER","TREASURER","AUDITOR"} <= roles,
+         "Confirm separate active administrator, officer, treasurer and auditor accounts in Settings."),
+        ("Independent access review", config.review_access, "Enable privileged access review in Rules."),
+        ("Organization structure", {"Branch","Department"} <= kinds,
+         "Submit a branch and department in Register and have treasury approve them."),
+        ("Banking", bool(bank), "Set up an active bank account."),
+        ("Contribution period", bool(calendar), "Check for an active contribution schedule covering today."),
+        ("Budget", any(u["kind"] == "Budget" and u["effective"] <= str(today()) <= u["due"] for u in units),
+         "Approve a budget covering the current date in Register."),
+        ("Migration queue clear", not any(not b["decision"] for b in batches),
+         "Resolve outstanding import batches and reconcile the source totals before cutover."),
+    ]
+    return {"profile": dict(**profile.payload, id=str(profile.id)) if profile else None,
+            "checks": [dict(name=n, observed=ok, instruction=i) for n,ok,i in checks]}

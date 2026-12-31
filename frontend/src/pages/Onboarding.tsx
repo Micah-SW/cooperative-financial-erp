@@ -11,6 +11,10 @@ type Batch = {
   decision?: { approve: boolean; reason: string; entries: string[] };
 };
 type Data = {
+  guide?: {
+    profile?: { id: string; legal_name: string; legal_form: string; registration: string; fiscal_start: string };
+    checks: { name: string; observed: boolean; instruction: string }[];
+  };
   permissions: {
     target: string;
     username: string;
@@ -87,7 +91,7 @@ export default function Onboarding({
               ' records totalling ETB ' +
               r.total +
               '. Check the source and submit for treasury review.'
-          : r.assigned != null
+          : path === 'profile' ? 'Organization details recorded.' : r.assigned != null
             ? r.assigned + ' new exceptions assigned.'
             : r.posted != null
               ? r.posted + ' records posted.'
@@ -126,6 +130,28 @@ export default function Onboarding({
         <>
           <section className="desk-panel">
             <h2>Organization setup</h2>
+            {data.guide && <>
+              <h3>{data.guide.profile?.legal_name ?? 'New organization'}</h3>
+              <p>{data.guide.checks.filter(c => c.observed).length} of {data.guide.checks.length} setup checks met. These checks look for records. Confirm the details with the cooperative and document acceptance in Operations.</p>
+              <progress aria-label="Setup checks met" max={data.guide.checks.length} value={data.guide.checks.filter(c => c.observed).length}/>
+              <ol>{data.guide.checks.map((c,i) => <li key={c.name} className="book-item">
+                <strong>{i+1}. {c.name} · {c.observed ? 'Met' : 'Review'}</strong>
+                {!c.observed && <p>{c.instruction}</p>}
+              </li>)}</ol>
+              {data.guide.profile && <p>{data.guide.profile.legal_form} · {data.guide.profile.registration} · Fiscal start {data.guide.profile.fiscal_start}</p>}
+              {role === 'ADMIN' && <details key={data.guide.profile?.id ?? 'new'} open={!data.guide.profile}>
+                <summary>Record organization details</summary>
+                <p>For onboarding records only. Changes here keep existing report calendars, accounting policies and permissions intact.</p>
+                <form className="book-fields" onSubmit={e => send('profile', fields(e))}>
+                  <input type="hidden" name="previous" value={data.guide.profile?.id ?? ''}/>
+                  <label>Registered name<input name="legal_name" required minLength={3} maxLength={120} defaultValue={data.guide.profile?.legal_name}/></label>
+                  <label>Legal form<input name="legal_form" required minLength={3} maxLength={80} defaultValue={data.guide.profile?.legal_form}/></label>
+                  <label>Registration reference<input name="registration" required minLength={3} maxLength={60} defaultValue={data.guide.profile?.registration}/></label>
+                  <label>Fiscal year start<input name="fiscal_start" type="date" required defaultValue={data.guide.profile?.fiscal_start}/></label>
+                  <button disabled={busy}>Record details</button>
+                </form>
+              </details>}
+            </>}
             <p>
               Review the{' '}
               <Link className="book-link" to="/executive?tab=Rules">

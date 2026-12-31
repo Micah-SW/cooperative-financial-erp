@@ -44,3 +44,18 @@ def test_earned_value():
     assert earned_value(x,date(2027,1,6))["planned"] == "100.00"
     assert earned_value(x,date(2025,1,6))["spi"] is None
     assert "schedule" not in earned_value(dict(x,target=None),date(2026,1,6))
+
+
+@pytest.mark.asyncio
+async def test_setup(client, admin_headers, officer_headers):
+    url = "/api/v1/onboarding"
+    body = dict(legal_name="Sample society", legal_form="Cooperative",
+                registration="DEMO-001", fiscal_start="2026-01-01")
+    initial = (await client.get(url,headers=admin_headers)).json()["guide"]
+    assert not initial["profile"] and not initial["checks"][0]["observed"]
+    assert (await client.post(url+"/profile", json=body, headers=officer_headers)).status_code == 403
+    assert (await client.post(url+"/profile", json=body, headers=admin_headers)).status_code == 200
+    assert (await client.post(url+"/profile", json=body, headers=admin_headers)).status_code == 409
+    state = (await client.get(url,headers=admin_headers)).json()["guide"]
+    assert state["profile"]["legal_name"] == body["legal_name"]
+    assert state["checks"][0]["observed"] and not state["checks"][1]["observed"]
