@@ -18,6 +18,7 @@ var commands = []entry{
 	{"sentinel", "Probe ERP health, disk, vault and backups", Sentinel},
 	{"guardian", "Check encrypted archives or run a synthetic recovery", Guardian},
 	{"inspector", "Check a read-only ERP journal and audit snapshot", Inspector},
+	{"simulate", "Stress-test a 13-week cash plan", Simulate},
 	{"doctor", "Report local tools and build revision", doctor},
 }
 
