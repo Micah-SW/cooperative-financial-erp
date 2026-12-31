@@ -41,3 +41,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 10. Connect floor plans to lease collections and surveys to schedule performance
 
 95/184 (51.6%). Floor plans and construction intelligence advance from 2 to 3. Show invoice performance by unit and preserve dated survey baselines with earned value, budget and schedule variance. Planned spending is linear. Change orders and phased baselines remain open.
+
+## 11. Recognize scanned invoices locally with explicit review before draft entry
+
+96/184 (52.2%). Document processing advances from 1 to 2. Bundle English OCR on the same origin, restrict WebAssembly to the worker response, clear stale drafts, and test image extraction. General document classification, PDF and multilingual extraction remain open.

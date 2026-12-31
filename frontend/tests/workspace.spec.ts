@@ -395,3 +395,40 @@ test('project stress comparison and release evidence entry', async ({page}) => {
   await expect.poll(()=>sent.length).toBe(1);
   expect(sent[0]).toMatchObject({action:'Submit',reference:'Ticket 432',gate:'Accounting tie-out'});
 });
+
+
+test('invoice image stays local and requires explicit draft review', async ({page}) => {
+  await signIn(page,'OFFICER');
+  await expect(page.getByText('December deposit').first()).toBeVisible();
+  await page.route('**/api/v1/enterprise', route => route.fulfill({json:{rows:[],agenda:[],today:'2026-01-01',banks:[]}}));
+  await page.route('**/api/v1/enterprise/**', route => route.fulfill({json:{alerts:[],matches:[],history:{},tasks:[],people:[]}}));
+  await page.goto('/enterprise');
+  await page.getByRole('button',{name:'Register',exact:true}).click();
+  await page.getByText(/Read an invoice/).click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 300;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0,0,800,300);
+    ctx.fillStyle = 'black';
+    ctx.font = '48px Arial';
+    ctx.fillText('Invoice 765432',50,100);
+    ctx.fillText('Total ETB 125.00',50,200);
+    return canvas.toDataURL().split(',')[1];
+  });
+  const unexpected:string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' || (r.url().startsWith('http') && new URL(r.url()).origin !== new URL(page.url()).origin)) unexpected.push(r.url());
+  });
+  await page.getByLabel('Invoice file').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await expect(page.getByLabel('Invoice text')).toHaveValue(/765432/,{timeout:18000});
+  await expect(page.locator('input[name="reference"]')).toHaveValue('');
+  await page.getByText('Check and fill draft').click();
+  await expect(page.locator('input[name="reference"]')).toHaveValue('765432');
+  await expect(page.locator('input[name="amount"]')).toHaveValue('125.00');
+  await page.getByLabel('Invoice text').fill('bad input');
+  await expect(page.locator('input[name="reference"]')).toHaveValue('');
+  expect(unexpected).toEqual([]);
+});

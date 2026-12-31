@@ -182,6 +182,23 @@ try {
     await desk.goto(origin+'/enterprise');
     await desk.locator('nav.book-nav').getByRole('button',{name:'Register',exact:true}).click();
     if(role==='OFFICER'){
+      await desk.getByText(/Read an invoice/).click();
+  const png = await desk.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 300;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0,0,800,300);
+    ctx.fillStyle = 'black';
+    ctx.font = '48px Arial';
+    ctx.fillText('Invoice 765432',50,100);
+    ctx.fillText('Total ETB 125.00',50,200);
+    return canvas.toDataURL().split(',')[1];
+  });
+      await desk.getByLabel('Invoice file').setInputFiles({name:'receipt.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+      await desk.waitForFunction(() => document.querySelector('textarea[aria-label="Invoice text"]')?.value.includes('765432'), null, {timeout:30000});
+      console.log('Verified local invoice recognition behind nginx');
       await desk.getByLabel('Reference',{exact:true}).fill('OFF-001');
       await desk.fill('input[name=description]','Office supplies');
       await desk.fill('input[name=amount]','25.05');

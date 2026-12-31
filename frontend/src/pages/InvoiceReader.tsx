@@ -10,7 +10,10 @@ function extract(text: string) {
   if (text.length > 250000 || /<!DOCTYPE|<!ENTITY/i.test(text))
     throw Error('Choose plain text or an invoice XML without document declarations.');
   if (!text.trimStart().startsWith('<')) {
-    const reference = text.match(/(?:invoice|bill)\s*(?:no\.?|number|#)?\s*[:#]?\s*([\w./-]+)/i)?.[1];
+    const identifiers = Array.from(text.matchAll(/^[ \t]*(?:invoice|bill)\b[ \t]*(?:no\.?|number|#)?[ \t]*[:#]?[ \t]*([\w./-]+)[ \t]*\r?$/gim));
+    if (identifiers.length !== 1 || /\b(?:USD|EUR|GBP|KES|AED|CNY)\b|[$]/i.test(text))
+      throw Error('Check invoice identity and currency before entering the amount manually.');
+    const reference = identifiers[0][1];
     const totals = Array.from(
       text.matchAll(
         /(?:^|\n)[ \t]*(?:grand[ \t]+)?total[ \t]*:?[ \t]*(?:ETB|Birr)?[ \t]*([\d,.]+)[ \t]*(?:ETB|Birr)?[ \t]*\r?$/gim,
@@ -72,6 +75,7 @@ export default function InvoiceReader({
   fill: (v: { reference: string; amount: string }) => void;
   refs: string[];
 }) {
+  const [busy, wait] = useState(false);
   const [text, set] = useState('');
   const [note, show] = useState('');
   function read() {
@@ -90,33 +94,49 @@ export default function InvoiceReader({
   }
   return (
     <details>
-      <summary>Read an invoice · UBL XML or pasted text</summary>
+      <summary>Read an invoice · image, UBL XML or text</summary>
       <p>
-        Local processing only. Check the reference and amount against the original before submitting.
+        Local processing only. For English scans, choose a PNG or JPEG up to 5 MB and 12 megapixels. Review the extracted text for errors. Check the reference and amount against the original before submitting.
       </p>
       <input
         aria-label="Invoice file"
         type="file"
-        accept=".xml,.txt"
+        disabled={busy}
+        accept=".xml,.txt,.jpg,.jpeg,.png"
         onChange={async (e) => {
           const f = e.target.files?.[0];
-          if (f) {
-            set('');
-            if (f.size > 250000) {
-              show('File too large. Limit 250 KB.');
-              return;
+          if (!f) return;
+          e.target.value = '';
+          wait(true);
+          set('');
+          show('Reading file…');
+          fill({ reference: '', amount: '' });
+          try {
+            if (/^image\/(png|jpeg)$/.test(f.type)) {
+              const { scan } = await import('./scan');
+              const result = await scan(f);
+              set(result.text);
+              show('Recognition confidence ' + result.confidence + '%. Verify every digit before filling the draft.');
+            } else {
+              if (f.size > 250000) throw Error('Text and XML files must be under 250 KB.');
+              set(await f.text());
+              show('');
             }
-            set(await f.text());
-            show('');
+          } catch (err) {
+            show(err instanceof Error ? err.message : 'Cannot read this document. Enter it manually.');
+          } finally {
+            wait(false);
           }
         }}
       />
       <textarea
         aria-label="Invoice text"
         className="w-full p-3 border rounded-lg bg-transparent"
+        disabled={busy}
         value={text}
         maxLength={250000}
         onChange={(e) => {
+          fill({ reference: '', amount: '' });
           set(e.target.value);
           show('');
         }}
