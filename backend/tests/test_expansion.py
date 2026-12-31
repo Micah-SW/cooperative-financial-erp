@@ -220,3 +220,28 @@ async def test_decision_comparison(client, officer_headers, treasurer_headers):
     result = (await client.get("/api/v1/onboarding/structure",headers=officer_headers)).json()
     comparison = result["decisions"][0]["comparison"]
     assert comparison["variance"] == "-24.25" and comparison["advantage"] == "174.75"
+
+
+@pytest.mark.asyncio
+async def test_worker_continues_after_error():
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
+    from app.services.board import run_jobs
+
+    sessions = []
+
+    @asynccontextmanager
+    async def factory():
+        session = AsyncMock()
+        sessions.append(session)
+        yield session
+
+    result = await run_jobs(factory, [("First", AsyncMock(side_effect=RuntimeError("private detail"))),
+                                      ("Second", AsyncMock(return_value="Retry pending")),
+                                      ("Third", AsyncMock(return_value=None))])
+    assert [j["state"] for j in result] == ["Failed", "Retry pending", "Completed"]
+    assert "private detail" not in str(result)
+    sessions[0].commit.assert_not_awaited()
+    sessions[1].commit.assert_awaited_once()
+    sessions[2].commit.assert_awaited_once()

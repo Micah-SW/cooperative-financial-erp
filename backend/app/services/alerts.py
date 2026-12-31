@@ -41,11 +41,11 @@ def send(url, payload, key):
 async def deliver(db):
     url = os.getenv("ERP_ALERT_URL")
     if not url:
-        return
+        return "Disabled"
     if db.get_bind().dialect.name == "postgresql" and not await db.scalar(
         text("SELECT pg_try_advisory_xact_lock(4172,2)")
     ):
-        return
+        return "Another worker active"
     # Delivery markers have a separate namespace from the immutable daily report.
     from sqlalchemy.orm import aliased
 
@@ -76,5 +76,5 @@ async def deliver(db):
         if not ok:
             logger.warning("Daily controls delivery failed. Retrying on next worker cycle.")
             await record(db, "alert_failed", None, {"day": report["day"]})
-            break
+            return "Retry pending"
         await record(db, "alert_sent", None, payload, "sent/" + row.key, row.through)

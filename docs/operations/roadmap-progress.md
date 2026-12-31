@@ -81,3 +81,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 20. Retain decision alternatives, signed impacts and actual variances
 
 104/184 (56.5%). Decision register advances from 2 to 3. Record a comparable alternative and rationale at submission, display both amounts for review, and calculate actual less projected at close. Full multiple-option portfolio tracking remains open.
+
+## 21. Isolate scheduled jobs and expose recent results and worker delays
+
+105/184 (57.1%). Operational monitoring advances from 2 to 3. Isolate sessions, preserve later tasks on failure and distinguish retries from disabled delivery. Operations shows eight cycles and warns after 35 minutes. External receiver validation and independent host monitoring remain open.

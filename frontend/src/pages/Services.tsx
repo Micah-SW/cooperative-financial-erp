@@ -222,6 +222,7 @@ export function Organization({ role }: { role: string }) {
   );
 }
 type Health = {
+  cycles?: {finished:string; stale:boolean; jobs:{name:string; state:string; milliseconds:number}[]}[];
   alerts_enabled: boolean;
   database: string;
   journals: number;
@@ -273,6 +274,16 @@ export function Operations() {
               <button>Open review</button>
             </form>
             {release && <ReleaseReview key={release} release={release} />}
+            <h2>Scheduled jobs</h2>
+            <p>Recent cycles across workers · status as of page load. A gap of more than 35 minutes needs review.</p>
+            {!data.cycles?.length && <p>No recorded cycle yet.</p>}
+            {data.cycles?.[0]?.stale && <p role="alert">No recent worker cycle. Check the deployment logs.</p>}
+            {data.cycles?.map((cycle,i) => <details key={cycle.finished} open={i===0}>
+              <summary>{new Date(cycle.finished).toLocaleString()} · {cycle.jobs.some(j => ['Retry pending','Failed'].includes(j.state)) ? 'Review' : 'Recorded'}</summary>
+              {cycle.jobs.map(job => <div className="board-title book-item" key={job.name}>
+                <span>{job.name}</span><strong>{job.state} · {job.milliseconds} ms</strong>
+              </div>)}
+            </details>)}
             <h2>Service activity</h2>
             <p>Daily HTTPS delivery · {data.alerts_enabled ? "Configured" : "Disabled"}</p>
             <p>

@@ -348,24 +348,41 @@ async def archive_due(db):
         await db.commit()
 
 
+async def run_jobs(factory, jobs):
+    from time import monotonic
+
+    results = []
+    for name, task in jobs:
+        start = monotonic()
+        try:
+            async with factory() as db:
+                outcome = await task(db)
+                await db.commit()
+            state = outcome if isinstance(outcome, str) else "Completed"
+        except Exception:
+            logging.getLogger(__name__).exception("Scheduled job failed: %s", name)
+            state = "Failed"
+        results.append(dict(name=name, state=state, milliseconds=round((monotonic()-start)*1000)))
+    return results
+
+
 async def worker():
     from app.database import async_session_factory
+    from app.services.alerts import deliver
+    from app.services.outlook import snapshot
+    from app.services.workflows import assurance, route_open
 
+    jobs = [("Board archive", archive_due), ("Financial snapshot", snapshot),
+            ("Exception routing", route_open), ("Daily controls", assurance),
+            ("Alert delivery", deliver)]
     while True:
         try:
+            started = datetime.now(UTC)
+            results = await run_jobs(async_session_factory, jobs)
             async with async_session_factory() as db:
-                await archive_due(db)
-                from app.services.outlook import snapshot
-                await snapshot(db)
-                from app.services.workflows import route_open
-                await route_open(db)
-                await db.commit()
-                from app.services.workflows import assurance
-                await assurance(db)
-                await db.commit()
-                from app.services.alerts import deliver
-                await deliver(db)
+                await record(db, "worker-cycle", None,
+                             dict(started=started.isoformat(), jobs=results))
                 await db.commit()
         except Exception:
-            logging.getLogger(__name__).exception("Board archive job failed")
+            logging.getLogger(__name__).exception("Could not record scheduled job results")
         await asyncio.sleep(900)

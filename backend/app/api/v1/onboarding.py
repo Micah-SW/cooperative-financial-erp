@@ -414,7 +414,17 @@ async def diagnostics(
     ):
         row = await latest(db, kind)
         events.append([kind, row.created_at.isoformat() if row else None])
+    from datetime import datetime, UTC
+    cycles = []
+    for cycle in await db.scalars(select(Control).where(Control.kind == "worker-cycle")
+                                  .order_by(Control.created_at.desc()).limit(8)):
+        finished = cycle.created_at
+        if not finished.tzinfo:
+            finished = finished.replace(tzinfo=UTC)
+        cycles.append(dict(**cycle.payload, finished=finished.isoformat(),
+                           stale=(datetime.now(UTC)-finished).total_seconds() > 2100))
     return {
+        "cycles": cycles,
         "assurance": result,
         "alerts_enabled": bool(os.getenv("ERP_ALERT_URL")),
         "events": events,
