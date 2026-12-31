@@ -27,7 +27,7 @@ Turn on **Require budget** in the independently approved business rules to requi
 | Pay supplier | 2020 | 1010 | Approved settlement |
 | Collect invoice | 1010 | 1020 | Approved settlement |
 
-Check these reserved account codes before enabling the register on an existing chart. Monthly depreciation starts at the end of the acquisition month. The final charge absorbs any leftover cents above the residual value. Subscriptions propose the next due bill using the original day or the last available day of a shorter month. Review outstanding drafts before locking a period. The browser can read pasted text and UBL Invoice 2 XML. For XML it checks the ETB line sum and requires the payable and tax-inclusive amounts to match. Confirm the vendor, tax and original evidence manually. This is not a fiscal submission connector.
+Check these reserved account codes before enabling the register on an existing chart. Monthly depreciation starts at the end of the acquisition month. The final charge absorbs any leftover cents above the residual value. Subscriptions propose the next due bill using the original day or the last available day of a shorter month. Review outstanding drafts before locking a period. The browser can read English invoice images, pasted text and UBL Invoice 2 XML. For XML it checks the ETB line sum and requires the payable and tax-inclusive amounts to match. Confirm the vendor, tax and original evidence manually. This is not a fiscal submission connector.
 
 ## Daily work
 
@@ -109,7 +109,7 @@ In **Setup → Individual permissions**, an administrator can restrict officer s
 | --- | --- |
 | I | Full legacy member, loan and subledger cutover, permission controls beyond the seven covered actions, correction of depreciated or scheduled items, cross-day cash reconciliation and deployment-host recovery |
 | II | Reconcile remaining report definitions, validate matching on real bank statements, handle gaps in source history and validate delivery with the cooperative’s monitoring service |
-| III | Validate scenarios against observed cooperative outcomes, handle scanned documents, expand equipment lifecycle and project change-order controls, support deeper point-in-time replay |
+| III | Validate scenarios against observed cooperative outcomes, validate multilingual and multipage scans, expand equipment lifecycle and project change-order controls, support deeper point-in-time replay |
 | IV | Long-lived external identities and authenticated partner accounts, dedicated developer role, full workflow transitions, branch-level access boundaries and commercial multi-organization isolation |
 | V | Validate forecasting and maintenance estimates on representative records, select optimization targets and integrate certified third-party services. The conversational assistant remains deferred. |
 
@@ -123,3 +123,36 @@ Select an active account before choosing a camt.053 XML file. The importer accep
 Mixed debit statements, reversals, batches of transactions inside an entry, missing references, and differences in the closing balance require reconciliation outside this importer. Never remove debits to make a bank statement pass. Request a supported extract or use the separate CSV credit workflow. The XML adapter supports a subset of the format. It has been exercised with synthetic statements only.
 
 Import creates items for human review. A suggestion score expresses a rule match. It does not authorize a payment. Shared names, phone numbers or conflicting identities require investigation. The history rule looks for three distinct earlier confirmed days with the same account, amount and normalized narrative in the recent history window.
+
+
+## Run a pilot review
+
+| Task | Where to work | What to verify |
+| --- | --- | --- |
+| Prepare the cooperative | Setup → Organization setup | Check the nine indicators against signed records. The fiscal start is descriptive. Report calendars stay unchanged. |
+| Assign responsibilities | Setup → Positions and reporting lines | Assign the supervisor before the employee. Position changes leave account privileges unchanged. |
+| Set a review path | Setup → Operational review workflows | An administrator names two to six separate reviewers. A different person submits a case. Retirement stops new submissions. Existing cases retain their stages. |
+| Revise a budget | Register → Revision | Select the current budget and enter the full replacement ceiling. Treasury must approve on the same business day. A later proposal may be needed if the ceiling or reservations change. |
+| Check invoices | Register → Read an invoice | Read a clear English PNG or JPEG, text or UBL file locally. Compare every digit and confirm supplier, tax and currency before submitting. A confidence score cannot verify a supplier. |
+| Reconcile trading parties | Register → Customer and supplier statements | Use consistent party codes. Exact labels group approved records by side. Match the aging total to the remaining balance and inspect each payment reference. Unnamed items stay separate. |
+| Review an older balance | Replay → Compare ledger balances | Compare two day-ends. Recorded mode uses posting timestamps. Restated mode includes later postings effective by each cutoff. Investigate any debit less credit difference. |
+| Explain a change | Reports → Ask the ledger | Try “Compare expenses 2025-12 with 2025-11”. The movements explain the arithmetic. Review source documents to establish the business cause. |
+| Follow the evidence | Executive review → Trace | Adjust the link depth, select a related trade record and open its journal. A partial graph includes at most 80 approved records. |
+| Investigate a finding | Findings | The auditor assigns a finding. The owner responds with evidence. The auditor returns the response or verifies the correction. |
+| Inspect operations | Operations | Review duplicate groups, worker delays and outstanding evidence. The deployment checklist requires a separate auditor to record review decisions. |
+
+## Interpret models conservatively
+
+**Liquidity** uses a trailing three-month baseline. The historical range uses the largest observed absolute error from six to twelve prior comparisons. Missing activity can suppress a forecast. The range has no guaranteed probability of containing the next result.
+
+**Scenarios** compares existing obligations with one proposed payment over 13 weeks. Model protected amounts in the buffer. The earliest feasible week considers all week-end balances under the maximum selected delay and overrun. Check intraweek obligations and cash restrictions separately. A displayed trial percentage describes the assumptions selected by the operator.
+
+**Sites** shows full unit invoice history, service intervals and project performance. Repeat service requires four distinct dates within a category and no open job in that category. A service date is a planning prompt. Project schedule variance uses a linear baseline where the saved survey includes both start and target dates.
+
+## Member and partner service
+
+Members can update identity dates and book one upcoming appointment in a half-hour slot. The cooperative's renewal notice period controls the identity reminder. Staff can cancel a visit or record completion once the appointment begins. A cancelled slot must be offered again.
+
+For partner links, include a financial statement only when needed. Check the intended recipient and record before a separate treasurer issues the link. The link is a bearer credential and closes after a reply or expiry. A technician's inspection outcome is a report for staff review. It does not close the underlying work order.
+
+See the [capability review](../operations/capability-review.md) for the remaining work and [release review](../operations/release-review.md) for deployment evidence.

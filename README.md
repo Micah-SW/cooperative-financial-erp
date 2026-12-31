@@ -57,7 +57,7 @@ Historical approvals are simulated. The rehearsal demonstrates how the records f
 
 Track branch allocations, commitments, supplier bills, receivables and fixed assets. Staff can review member requests and issue time-limited response links to tenants, contractors and technicians.
 
-[Rehearse a purchase and review the accounting map](docs/business/enterprise-desk.md). Officers and treasurers can test budgets, commitments, equipment, invoices and settlements. Daily observations and collection scenarios support planning. The guide describes the pilot limits and remaining release checks.
+[Rehearse a purchase and review the accounting map](docs/business/enterprise-desk.md). Officers and treasurers can test budgets, commitments, equipment, invoices and settlements. Daily observations and collection scenarios support planning. The guide describes the pilot limits and remaining release checks. The [46-capability review](docs/operations/capability-review.md) tracks implementation separately from operational acceptance.
 
 ## Executive review
 

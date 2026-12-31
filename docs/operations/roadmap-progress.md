@@ -105,3 +105,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 26. Route operational cases through named independent reviewers with deadlines
 
 108/184 (58.7%). Workflow automation advances from 1 to 2. Administrators publish and retire templates with two to six reviewers. Existing cases retain their original stages. Test rejection of self review, out-of-order decisions and stale submissions. Conditional branches and escalation remain open.
+
+## 27. Publish capability assessment and verify operational review setup
+
+108/184 (58.7%). Coverage stays unchanged. Document the pilot and remaining work across all 46 capabilities. The production build, 56 focused backend tests, 13 PostgreSQL tests and 21 browser tests passed. Disposable recovery verified 111 rows and one encrypted document with authenticated retrieval. Deployment-host recovery and operational approval remain open.

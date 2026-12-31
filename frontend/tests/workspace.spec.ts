@@ -471,3 +471,32 @@ test('statement totals, account comparison and historical replay', async ({page}
   await page.getByRole('button',{name:'Run report'}).click();
   await expect(page.getByText('Explain expenses last month · ETB 120.00')).toBeVisible();
 });
+
+
+test('admin configures an ordered nonfinancial review from setup', async ({page}) => {
+  await signIn(page);
+  await expect(page.getByText('December deposit').first()).toBeVisible();
+  await page.route('**/api/v1/enterprise', route => route.fulfill({json:{banks:[]}}));
+  await page.route('**/api/v1/enterprise/**', route => route.fulfill({json:{alerts:[],matches:[],history:{},tasks:[],people:[]}}));
+  await page.route('**/api/v1/onboarding**', route => route.fulfill({json:{requests:[],routes:{},batches:[],categories:[],owners:{},permissions:[]}}));
+  await page.route('**/api/v1/onboarding/**', route => route.fulfill({json:{slots:[],items:[],units:[],decisions:[]}}));
+  await page.route('**/api/v1/field/stages', route => route.fulfill({json:{names:{a:'First person',b:'Second person'},items:[],templates:[]}}));
+  const sent:unknown[] = [];
+  await page.route('**/api/v1/field/stages/template', route => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({json:{id:'fixture'}});
+  });
+  await page.goto('/enterprise');
+  await page.getByRole('button',{name:'Setup',exact:true}).click();
+  await page.getByText('Operational review workflows').click();
+  await page.getByLabel('Workflow name').fill('Equipment inspection');
+  await page.getByLabel('Stage 1',{exact:true}).fill('Inspect');
+  await page.getByLabel('Stage 2',{exact:true}).fill('Verify');
+  await page.getByRole('combobox',{name:'Reviewer 1',exact:true}).selectOption('a');
+  await page.getByRole('combobox',{name:'Reviewer 2',exact:true}).selectOption('b');
+  await page.getByRole('button',{name:'Save workflow'}).click();
+  await expect(page.getByText('Review register updated.')).toBeVisible();
+  expect(sent).toEqual([{title:'Equipment inspection', stages:[
+    {title:'Inspect',owner:'a',days:'3'}, {title:'Verify',owner:'b',days:'3'}
+  ]}]);
+});
