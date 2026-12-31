@@ -39,6 +39,9 @@ type Row = {
   description: string;
   amount: string;
   reversed?: boolean;
+  accumulated?: string;
+  carrying?: string;
+  retired?: boolean;
   remaining?: string;
   due?: string;
   parent?: string;
@@ -130,8 +133,10 @@ const kinds = [
   'Department',
   'Decision',
   'Opening',
+  'Retirement',
 ];
 const links: Record<string, string[]> = {
+  Retirement: ['Asset'],
   Reversal: ['Bill', 'Asset', 'Invoice', 'Settlement'],
   Settlement: ['Invoice', 'Bill', 'Asset'],
   Bill: ['Commitment', 'Budget'],
@@ -541,12 +546,12 @@ export default function EnterprisePage() {
                           <select
                             name="parent"
                             key={kind}
-                            required={['Settlement', 'Department', 'Reversal'].includes(kind)}
+                            required={['Settlement', 'Department', 'Reversal', 'Retirement'].includes(kind)}
                           >
                             <option value="">Select source</option>
                             {data.rows
                               .filter(
-                                (x) => !x.reversed && x.review?.approve && links[kind].includes(x.kind),
+                                (x) => !x.reversed && !(kind === 'Retirement' && x.retired) && x.review?.approve && links[kind].includes(x.kind),
                               )
                               .map((x) => (
                                 <option key={x.id} value={x.id}>
@@ -571,12 +576,14 @@ export default function EnterprisePage() {
                       )}
                       {['Asset', 'Subscription'].includes(kind) &&
                         field('months', 'number', 'Months', '12')}
+                      {kind === 'Retirement' && field('residual','number','Accumulated depreciation · ETB','0')}
                       {kind === 'Asset' && field('residual', 'number', 'Residual value', '0')}
                     </div>
                     <p>
                       Trade records are outside fund allocations. Subscriptions produce monthly bill
                       drafts. Opening cash requires empty books.
                     </p>
+                    {kind === 'Retirement' && <p>For scrapped equipment without sale proceeds, enter original cost and accumulated depreciation. The remaining book value becomes a loss. Unpaid bills remain due.</p>}
                     {button('Submit')}
                   </form>
                 </section>
@@ -649,6 +656,8 @@ export default function EnterprisePage() {
                           {x.months} months · Residual {currency(x.residual)}
                         </p>
                       )}
+                      {x.carrying != null && <p>{x.retired ? 'Retired' : 'In service'} · Depreciated ETB {currency(x.accumulated)} · Book value ETB {currency(x.carrying)}</p>}
+                      {x.kind === 'Retirement' && <p>Accumulated depreciation ETB {currency(x.residual)} · No proceeds</p>}
                       <p>Submitted by {x.author}</p>
                       {x.review ? (
                         <>

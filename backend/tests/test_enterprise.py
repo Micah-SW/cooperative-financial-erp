@@ -106,8 +106,21 @@ async def test_trade(
     agenda = (await client.get(ROOT, headers=treasurer_headers)).json()["agenda"]
     assert agenda[0]["kind"] == "Bill"
     r = await client.post(ROOT, headers=officer_headers, json=dict(**agenda[0], due="2024-01-31"))
-    await accept(r.json()["id"])
+    bill_id = r.json()["id"]
+    await accept(bill_id)
     assert not (await client.get(ROOT, headers=treasurer_headers)).json()["agenda"]
+    for kind, ref, source, amount, dep in [("Reversal","COR01",bill_id,"55","0"),
+                                            ("Retirement","RET01",asset,"100","100")]:
+        result = await client.post(ROOT, headers=officer_headers,json={
+            "kind":kind,"reference":ref,"parent":source,"description":"Documented correction",
+            "amount":amount,"effective":str(today()),"residual":dep})
+        assert result.status_code==200,result.text
+        await accept(result.json()["id"])
+    state=(await client.get(ROOT,headers=treasurer_headers)).json()
+    assert next(x for x in state["rows"] if x["id"]==asset)["retired"]
+    assert state["agenda"][0]["reference"].endswith("-R1")
+    replacement = await client.post(ROOT,headers=officer_headers,json=dict(**state["agenda"][0],due="2024-01-31"))
+    await accept(replacement.json()["id"])
 
 
 @pytest.mark.asyncio

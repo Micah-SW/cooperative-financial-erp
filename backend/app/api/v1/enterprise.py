@@ -38,6 +38,7 @@ class Proposal(BaseModel):
         "Settlement",
         "Reversal",
         "Depreciation",
+        "Retirement",
         "Budget",
         "Commitment",
         "Subscription",
@@ -69,6 +70,7 @@ chart = {
     "2020": ("Trade payables", "LIABILITY", "CREDIT"),
     "4030": ("Trade income", "REVENUE", "CREDIT"),
     "5020": ("Trade costs", "EXPENSE", "DEBIT"),
+    "5040": ("Equipment retirement loss", "EXPENSE", "DEBIT"),
     "5030": ("Depreciation", "EXPENSE", "DEBIT"),
 }
 pairs = {
@@ -77,6 +79,7 @@ pairs = {
     "Asset": ("1060", "2020"),
     "Depreciation": ("5030", "1065"),
     "Opening": ("1010", "3090"),
+    "Retirement": ("1065", "1060", "5040"),
 }
 
 
@@ -118,6 +121,7 @@ async def validate(db, p, rows):
         "Reversal": ["Bill", "Invoice", "Asset", "Settlement"],
         "Settlement": ["Invoice", "Bill", "Asset"],
         "Depreciation": ["Asset"],
+        "Retirement": ["Asset"],
         "Department": ["Branch"],
         "Commitment": ["Budget"],
         "Subscription": ["Budget"],
@@ -141,7 +145,7 @@ async def validate(db, p, rows):
         )
     if not p.parent:
         ensure(
-            p.kind not in ("Settlement", "Depreciation", "Department", "Reversal"),
+            p.kind not in ("Settlement", "Depreciation", "Department", "Reversal", "Retirement"),
             "Select an approved source",
         )
         return
@@ -151,6 +155,17 @@ async def validate(db, p, rows):
         "Invalid or unapproved source",
     )
     ensure(str(p.effective) >= x["effective"], "Predates source")
+    if p.kind == "Retirement":
+        ensure(p.amount == Decimal(x["amount"]), "Confirm the original equipment cost")
+        ensure(not any(r["kind"] == "Retirement" and (r["review"] or {}).get("approve")
+                       for r in rows.tree[x["id"]]), "Equipment already retired")
+        ensure(not any(r["kind"] == "Depreciation" and
+                       (not r["review"] or (r["review"]["approve"] and r["effective"] > str(p.effective)))
+                       for r in rows.tree[x["id"]]), "Resolve pending or later depreciation first")
+        nxt = schedule(rows,x)
+        ensure(not nxt or nxt["effective"] >= str(p.effective), "Post earlier depreciation first")
+        ensure(p.residual == used(rows,x,["Depreciation"]), "Check accumulated depreciation")
+        return
     if p.kind == "Reversal":
         from app.services.trade import approved_children
 
@@ -162,10 +177,11 @@ async def validate(db, p, rows):
             not approved_children(rows, x),
             "Reverse linked settlements first. Depreciated assets require a separate disposal review",
         )
-        ensure(
-            not x["parent"] or rows[x["parent"]]["kind"] != "Subscription",
-            "Scheduled bills require separate correction",
-        )
+        if x["parent"] and rows[x["parent"]]["kind"] == "Subscription":
+            ensure(not any(r["kind"]=="Bill" and not r.get("reversed") and
+                       (not r["review"] or r["review"]["approve"]) and r["effective"]>x["effective"]
+                       for r in rows.tree[x["parent"]]), "Correct later installments first")
+            await check_open(db,date.fromisoformat(x["effective"]))
         await check_open(db, today())
         return
     if p.kind == "Depreciation" or x["kind"] == "Subscription":
@@ -196,6 +212,11 @@ async def state(db: AsyncSession = session, user: User = reader):
     rows = await register(db)
     agenda = []
     for x in accepted(rows):
+        if x["kind"] == "Asset":
+            x["accumulated"] = str(used(rows,x,["Depreciation"]))
+            x["retired"] = any(r["kind"]=="Retirement" and (r["review"] or {}).get("approve")
+                               for r in rows.tree[x["id"]])
+            x["carrying"] = "0" if x["retired"] else str(Decimal(x["amount"])-Decimal(x["accumulated"]))
         if x["kind"] in ("Subscription", "Asset"):
             nxt = schedule(rows, x)
             if (
@@ -309,6 +330,12 @@ async def review_in_transaction(db, item, d, user):
                 )
                 for c, side in zip(pair, ("debit", "credit"))
             ]
+            if p.kind == "Retirement":
+                lines = [JournalLineInput(account_code="1060", credit=p.amount)]
+                if p.residual:
+                    lines.append(JournalLineInput(account_code="1065", debit=p.residual))
+                if p.amount > p.residual:
+                    lines.append(JournalLineInput(account_code="5040", debit=p.amount-p.residual))
             entry = await ledger_service.post_journal_entry(
                 db,
                 data=JournalEntryCreate(

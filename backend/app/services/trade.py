@@ -80,7 +80,10 @@ def schedule(rows, x):
         for r in approved_children(rows, x)
         if r["parent"] == x["id"] and r["kind"] in ("Bill", "Depreciation")
     ]
+    if any(r["kind"] == "Retirement" for r in approved_children(rows, x)):
+        return None
     index = len(children)
+    retry = sum(1 for r in rows.tree[x["id"]] if r.get("reversed") and r["kind"] == "Bill")
     if index >= x["months"]:
         return None
     import calendar
@@ -101,6 +104,6 @@ def schedule(rows, x):
         "parent": x["id"],
         "effective": str(due),
         "amount": str(amount),
-        "reference": f"{kind[:3]}-{x['id']}-{index + 1}",
+        "reference": f"{kind[:3]}-{x['id']}-{index + 1}" + (f"-R{retry}" if retry else ""),
         "description": x["description"],
     }

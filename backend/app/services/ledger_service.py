@@ -230,7 +230,7 @@ class LedgerService:
                 raise BusinessValidationError(
                     f"Account '{acc.code} - {acc.name}' on line {idx} is inactive and cannot accept postings."
                 )
-            if acc.code in {"1020", "1060", "1065", "2020", "4030", "5020", "5030"} and data.reference_type != "TRADE":
+            if acc.code in {"1020", "1060", "1065", "2020", "4030", "5020", "5030", "5040"} and data.reference_type != "TRADE":
                 raise BusinessValidationError("Use the reviewed trade register for trade accounts.")
             resolved_line_accounts.append(acc)
 
