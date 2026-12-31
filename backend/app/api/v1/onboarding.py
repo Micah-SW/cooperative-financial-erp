@@ -641,3 +641,65 @@ async def permission(
     await record(db, "restriction", user.id, payload)
     await db.commit()
     return {"saved": True}
+
+
+GATES = ("Accounting tie-out", "Business rules", "Independent security review",
+         "Target host recovery", "Parallel close", "Operational acceptance")
+release_reader = Depends(require_role(UserRole.ADMIN, UserRole.AUDITOR))
+
+
+class Evidence(BaseModel):
+    gate: str
+    action: Literal["Submit", "Accept", "Return", "Withdraw"]
+    reference: str = Field(min_length=4, max_length=240, pattern=r"^\S.*\S$")
+    previous: str = Field(max_length=36, default="")
+
+
+def release_filter(release):
+    import re
+
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}", release):
+        raise HTTPException(422, "Use a unique release identifier of 3 to 64 letters, digits, dots, underscores or hyphens.")
+    return (Control.kind == "release-review", Control.payload["release"].as_string() == release)
+
+
+@router.get("/release/{release}")
+async def release_status(release: str, db: AsyncSession = session, user: User = release_reader):
+    gates = {name: [] for name in GATES}
+    for row in await db.scalars(select(Control).where(*release_filter(release))
+                                .order_by(Control.created_at.desc(), Control.id.desc())):
+        gates[row.payload["gate"]].append(dict(**row.payload, id=str(row.id),
+                                               actor=str(row.author), at=row.created_at.isoformat()))
+    return {"gates": gates, "submitter": user.role == "ADMIN"}
+
+
+@router.post("/release/{release}")
+async def submit_evidence(release: str, p: Evidence, db: AsyncSession = session, user: User = release_reader):
+    if p.gate not in GATES:
+        raise HTTPException(422, "Unknown release check")
+    if (p.action in ("Submit", "Withdraw")) != (user.role == "ADMIN"):
+        raise HTTPException(403, "Administrators submit evidence and auditors review it")
+    await lock(db, exclusive=True)
+    last = await db.scalar(select(Control).where(*release_filter(release),
+                           Control.payload["gate"].as_string() == p.gate)
+                           .order_by(Control.created_at.desc(), Control.id.desc()).limit(1))
+    if p.previous != (str(last.id) if last else ""):
+        raise HTTPException(409, "Evidence has changed. Reload the review.")
+    state = last.payload["action"] if last else None
+    if p.action in ("Accept", "Return") and last and last.author == user.id:
+        raise HTTPException(403, "A second person must review evidence")
+    allowed = {"Submit": ("Accept", "Return", "Withdraw"), "Accept": ("Withdraw",)}
+    if p.action not in allowed.get(state, ("Submit",)):
+        raise HTTPException(409, "Invalid evidence transition")
+    if p.gate == GATES[-1] and p.action in ("Submit", "Accept"):
+        checks = (await release_status(release, db, user))["gates"]
+        if any(not checks[k] or checks[k][0]["action"] != "Accept" for k in GATES[:-1]):
+            raise HTTPException(409, "Complete all prior checks first")
+    await record(db, "release-review", user.id, dict(release=release, **p.model_dump()))
+    if p.action == "Withdraw" and p.gate != GATES[-1]:
+        final = (await release_status(release, db, user))["gates"][GATES[-1]]
+        if final and final[0]["action"] in ("Submit", "Accept"):
+            await record(db, "release-review", user.id, dict(release=release, gate=GATES[-1],
+                         previous=final[0]["id"], action="Withdraw", reference="Dependency withdrawn - " + p.gate))
+    await db.commit()
+    return {"recorded": True}

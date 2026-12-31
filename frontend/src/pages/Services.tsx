@@ -201,6 +201,7 @@ type Health = {
   assurance: { day: string; checks: Record<string, string>; issues: Record<string, number> };
 };
 export function Operations() {
+  const [release, select] = useState('');
   const { data, err } = useList<Health>('health');
   return (
     <>
@@ -220,6 +221,17 @@ export function Operations() {
             </Link>
           </section>
           <section className="desk-panel">
+            <h2>Release review</h2>
+            <form className="book-tools" onSubmit={e => {
+              e.preventDefault();
+              select(String(new FormData(e.currentTarget).get('release')));
+            }}>
+              <label>Build and deployment ID
+                <input name="release" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,63}" placeholder="pilot-1.0.0" />
+              </label>
+              <button>Open review</button>
+            </form>
+            {release && <ReleaseReview key={release} release={release} />}
             <h2>Service activity</h2>
             <p>Daily HTTPS delivery · {data.alerts_enabled ? "Configured" : "Disabled"}</p>
             <p>
@@ -245,4 +257,37 @@ export function Operations() {
       )}
     </>
   );
+}
+
+
+type ReviewEvent = { id: string; action: string; reference: string; actor: string; at: string };
+function ReleaseReview({ release }: { release: string }) {
+  const path = 'release/' + release;
+  const { data, err, post, busy } = useList<{ gates: Record<string, ReviewEvent[]>; submitter: boolean }>(path);
+  const entries = Object.entries(data?.gates ?? {});
+  const count = entries.filter(([,history]) => history[0]?.action === 'Accept').length;
+  return <section>
+    <h3>{release} · {count} of {entries.length} accepted</h3>
+    <p>Record signed evidence references only. Keep personal data and secrets out. This register does not validate documents or authorize deployment.</p>
+    {err && <p role="alert">{err}</p>}
+    {entries.map(([gate, history]) => {
+      const last = history[0];
+      const actions = data?.submitter
+        ? [last && ['Submit','Accept'].includes(last.action) ? 'Withdraw' : 'Submit']
+        : last?.action === 'Submit' ? ['Accept','Return'] : [];
+      return <details key={gate} className="book-note">
+        <summary>{gate} · {last ? ({Submit:'Pending review', Accept:'Accepted', Return:'Returned', Withdraw:'Withdrawn'} as Record<string,string>)[last.action] : 'Missing'}</summary>
+        {history.map(event => <p key={event.id} style={{overflowWrap:'anywhere'}}>
+          {event.action} · {event.reference}<br/><small>{new Date(event.at).toLocaleString()} · {event.actor}</small>
+        </p>)}
+        {actions.length > 0 && <form key={last?.id ?? gate} className="book-fields" onSubmit={e => post(e,'/onboarding/'+path)}>
+          <input type="hidden" name="previous" value={last?.id ?? ''}/>
+          <input type="hidden" name="gate" value={gate}/>
+          <label>Evidence reference or review reason<input name="reference" required minLength={4} maxLength={240}/></label>
+          <label>Action<select name="action" required defaultValue=""><option value="" disabled>Select action</option>{actions.map(a => <option key={a}>{a}</option>)}</select></label>
+          <button disabled={busy}>Record decision</button>
+        </form>}
+      </details>;
+    })}
+  </section>;
 }

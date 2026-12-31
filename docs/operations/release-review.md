@@ -55,3 +55,23 @@
 - **Security** — Obtain independent assessment and approval of the staff permission matrix. Rehearse key rotation, emergency access, recovery, log review and incident response. Verify every staff account has enrolled MFA.
 - **Finance** — Approve grace periods, adjustments, exit calculations and close procedures. Reconcile migrated totals against signed ledgers. Exercise month-end activity at representative load with the cashier, treasurer and auditor.
 - **Experience** — Obtain native-language and accessibility review. Test screen readers, interrupted requests, long Amharic names and printed multi-page statements. Route checks do not exercise every form or role.
+
+
+## Record a deployment review
+
+In **Enterprise → Operations**, enter a unique identifier combining build and destination, such as `pilot-east.1.2.0`. The register uses the identifier exactly as entered. Reopen it with the same spelling. Repeat the review for a new build or destination.
+
+An administrator submits references to controlled evidence. An auditor checks each source and records a separate decision reference or returns the submission with a reason. Keep secrets and personal information out of the references. The register stores identifiers and decisions, without uploading evidence or verifying external signatures.
+
+| Check | Evidence to inspect |
+| --- | --- |
+| Accounting tie-out | Signed opening and closing control totals by ledger and subledger, plus resolved differences |
+| Business rules | Version of approved bylaws, thresholds, dates and role assignments |
+| Independent security review | Assessment scope, report identifier and remediation retest |
+| Target host recovery | Off-site restore on the destination, elapsed time, recovered cutoff and evidence reads |
+| Parallel close | Side-by-side month-end reports and signed variance explanations |
+| Operational acceptance | Named owner's authorization for this build, rollback plan and support handover |
+
+The first five checks must have recorded acceptances before operational acceptance can be submitted or reviewed. Withdraw an obsolete prerequisite to invalidate the final review. Prior decisions remain in history. Refresh after a conflicting update. This workflow records decisions only. Deployment remains a separate operation.
+
+See the [implementation estimates](roadmap-progress.md) for work that remains outside this review.

@@ -362,3 +362,36 @@ for (const role of ['ADMIN','OFFICER']) {
     }
   });
 }
+
+
+test('project stress comparison and release evidence entry', async ({page}) => {
+  await signIn(page);
+  await expect(page.getByText('December deposit').first()).toBeVisible();
+  await page.route('**/api/v1/enterprise', route => route.fulfill({json:{ops:{}}}));
+  await page.route('**/api/v1/enterprise/**', route => route.fulfill({json:{alerts:[],matches:[],history:{},tasks:[],people:[]}}));
+  await page.route('**/api/v1/enterprise/operations', route => route.fulfill({json:{journals:1}}));
+  await page.route('**/api/v1/field/compare', route => route.fulfill({json:{
+    earliest:3, breach:13, median:'100', p05:'-10', first:'2026-11-01', path:[['2026-11-01','10','-10','-20']]
+  }}));
+  await page.route('**/api/v1/onboarding/health', route => route.fulfill({json:{events:[], assurance:{day:'2026-11-01'}}}));
+  const sent: Record<string,string>[] = [];
+  await page.route('**/api/v1/onboarding/release/pilot-1', route => {
+    if (route.request().method()==='POST') sent.push(route.request().postDataJSON());
+    return route.fulfill({json:{submitter:true, gates:{'Accounting tie-out':[]}}});
+  });
+  await page.goto('/enterprise');
+  await page.getByRole('button',{name:'Scenarios',exact:true}).click();
+  await page.getByRole('button',{name:'Compare cash paths'}).click();
+  await expect(page.getByText(/Earliest payment.*week 3/)).toBeVisible();
+  await page.getByLabel('Payment week').fill('2');
+  await expect(page.getByText(/Earliest payment/)).toHaveCount(0);
+  await page.getByRole('button',{name:'Operations',exact:true}).click();
+  await page.getByLabel('Build and deployment ID').fill('pilot-1');
+  await page.getByRole('button',{name:'Open review'}).click();
+  await page.getByText(/Accounting tie-out/).click();
+  await page.getByLabel('Evidence reference or review reason').fill('Ticket 432');
+  await page.getByRole('combobox',{name:'Action',exact:true}).selectOption('Submit');
+  await page.getByRole('button',{name:'Record decision'}).click();
+  await expect.poll(()=>sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({action:'Submit',reference:'Ticket 432',gate:'Accounting tie-out'});
+});
