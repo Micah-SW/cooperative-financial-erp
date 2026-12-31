@@ -179,11 +179,12 @@ def parse(p):
     if p.mode in ("Bill", "Invoice"):
         ensure(p.bank is None, "Unpaid items cannot move cash")
         ensure(
-            rows and rows[0] == ["reference", "date", "due", "description", "amount", "budget"],
+            rows and rows[0] in (["reference", "date", "due", "description", "amount", "budget"],
+                                 ["reference", "date", "due", "description", "amount", "budget", "party"]),
             "Use the unpaid trade template",
         )
         ensure(
-            1 < len(rows) <= 101 and all(len(r) == 6 for r in rows[1:]),
+            1 < len(rows) <= 101 and all(len(r) == len(rows[0]) for r in rows[1:]),
             "Supply 1 to 100 unpaid items",
         )
         return [[s.strip() for s in r] for r in rows[1:]]
@@ -264,7 +265,9 @@ async def unpaid_items(db, mode, rows, total):
         if x["kind"] == "Budget" and (x["review"] or {}).get("approve")
     }
     items = []
-    for n, (ref, day, due, description, amount, budget) in enumerate(rows, 2):
+    from app.services.trade import used as allocated
+    pending = {}
+    for n, (ref, day, due, description, amount, budget, *party) in enumerate(rows, 2):
         ensure(ref.upper() not in used, f"Duplicate trade reference on row {n}")
         used.add(ref.upper())
         ensure(
@@ -280,10 +283,18 @@ async def unpaid_items(db, mode, rows, total):
                 description=description,
                 amount=amount,
                 parent=budgets.get(budget.upper()),
+                party=(party[0] or None) if party else None,
             )
         except ValueError as exc:
             raise HTTPException(422, f"Invalid trade item on row {n}") from exc
         await validate_trade(db, item, book)
+        if item.parent:
+            key = str(item.parent)
+            source = book[key]
+            if key not in pending:
+                pending[key] = allocated(book, source, ["Bill", "Asset", "Commitment"])
+            pending[key] += item.amount
+            ensure(pending[key] <= Decimal(source["cap"]), f"Batch exceeds budget on row {n}")
         items.append(item)
     ensure(sum(x.amount for x in items) == total, "Trade total does not match source")
     return items

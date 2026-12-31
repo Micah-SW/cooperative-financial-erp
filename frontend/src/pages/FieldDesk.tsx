@@ -759,3 +759,44 @@ export function LedgerReplay({today}: {today:string}) {
     </div> : <p>No postings on this basis through {snapshot.end}.</p>)}
   </section>;
 }
+
+
+type Statement = {side:string; party?:string; reference:string; charged:string; paid:string; balance:string; aging:string[];
+  items:{reference:string; date:string; due:string; amount:string; paid:string; balance:string; settlements:string[][]}[]};
+export function Statements() {
+  const [open, setOpen] = useState(false);
+  return <details className="desk-panel" onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>Customer and supplier statements</summary>
+    {open && <StatementList/>}
+  </details>;
+}
+
+function StatementList() {
+  const {data,err} = useDesk<{day:string;groups:Statement[]}>('statements');
+  const [choice, select] = useState('');
+  const current = data?.groups.find(g => g.reference === choice);
+  return <>
+    <p>Approved trade records in ETB. Exact party labels are grouped separately for customers and suppliers. Unassigned items stay separate.</p>
+    {err && <p role="alert">{err}</p>}
+    <label>Statement for <select value={choice} onChange={e => select(e.target.value)}>
+      <option value="">Choose a trading party</option>
+      {data?.groups.map(g => <option key={g.reference} value={g.reference}>
+        {g.side} · {g.party ?? 'Unassigned ' + g.reference} · {amt(g.balance)}
+      </option>)}
+    </select></label>
+    {current && <>
+      <h3>{current.party ?? current.reference} · {data?.day}</h3>
+      <p>Charged {amt(current.charged)} · Paid {amt(current.paid)} · Outstanding {amt(current.balance)}</p>
+      <div className="book-stats">{['Current','1–30 days','31–60 days','61–90 days','Over 90 days'].map((v,i)=>
+        <div className="book-note" key={v}>{v}<strong>{amt(current.aging[i])}</strong></div>)}</div>
+      <div className="book-scroll"><table>
+        <thead><tr><th>Reference</th><th>Effective</th><th>Due</th><th>Amount</th><th>Paid</th><th>Balance</th><th>Payments</th></tr></thead>
+        <tbody>{current.items.map(r=><tr key={r.reference}><th scope="row">{r.reference}</th><td>{r.date}</td><td>{r.due}</td>
+          <td>{amt(r.amount)}</td><td>{amt(r.paid)}</td><td>{amt(r.balance)}</td>
+          <td>{r.settlements.map(([ref,day,value])=><p key={ref}>{ref} · {day} · {amt(value)}</p>)}</td></tr>)}</tbody>
+      </table></div>
+      <a className="book-link" download={'statement-'+data?.day+'.json'}
+        href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify({day:data?.day,currency:'ETB',...current},null,2))}>Download statement</a>
+    </>}
+  </>;
+}

@@ -1,7 +1,7 @@
 import InvoiceReader from './InvoiceReader';
 import { Inquiries, Organization, Operations } from './Services';
 import Onboarding from './Onboarding';
-import { LedgerReplay, Compare, Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
+import { Statements, LedgerReplay, Compare, Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
 import { useState, useEffect, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { apiGet, apiPost, getErrorMessage } from '../api/client';
@@ -32,6 +32,7 @@ type CashReview = {
   }[];
 };
 type Row = {
+  party?: string;
   expected?: string;
   alternative?: string;
   alternative_impact?: string;
@@ -499,6 +500,7 @@ export default function EnterprisePage() {
           )}
           {tab === 'Register' && (
             <>
+              <Statements key={version}/>
               {role === 'OFFICER' && (
                 <section className="desk-panel">
                   <h2>Submit for independent review</h2>
@@ -538,6 +540,11 @@ export default function EnterprisePage() {
                         <input type="hidden" name="reference" value={draft.reference} />
                       </label>
                       {field('description')}
+                      {['Subscription','Bill','Invoice','Asset'].includes(kind) && <label>
+                        {kind === 'Invoice' ? 'Customer' : 'Supplier'} code and name
+                        <input name="party" minLength={2} maxLength={100} list="trading-parties"/>
+                        <datalist id="trading-parties">{Array.from(new Set(data.rows.map(r=>r.party).filter(Boolean))).map(p=><option key={p} value={p}/>)}</datalist>
+                      </label>}
                       {kind === 'Decision' && <>
                         <label>Expected net impact · ETB<input required type="number" name="expected" step=".01"/></label>
                         <label>Alternative considered<input required name="alternative" minLength={3} maxLength={180}/></label>
@@ -677,6 +684,7 @@ export default function EnterprisePage() {
                           {x.months} months · Residual {currency(x.residual)}
                         </p>
                       )}
+                      {x.party && <p>Trading party · {x.party}</p>}
                       {x.expected != null && <p>Expected ETB {currency(x.expected)} · Alternative {x.alternative} · ETB {currency(x.alternative_impact)} · {x.rationale}</p>}
                       {x.cap != null && <p>Current ceiling ETB {currency(x.cap)} · Original ETB {currency(x.amount)}</p>}
                       {x.kind === 'Revision' && <p>Proposed ceiling ETB {currency(x.amount)} · Prior ceiling ETB {currency(data.rows.find(r => r.id === x.version)?.amount ?? '0')}</p>}

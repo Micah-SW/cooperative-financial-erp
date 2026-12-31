@@ -88,12 +88,19 @@ async def test_trade(
     assert pack.status_code == 200
     outlook = (await client.get(ROOT + "/outlook", headers=treasurer_headers)).json()
     assert outlook["cash"] == "410.00" and outlook["payable"] == "10.00"
-    invoice = await submit("Invoice", "INV01", "123")
+    invoice = await submit("Invoice", "INV01", "123", party="C01 Example")
     await accept(invoice)
     payment = await submit("Settlement", "PAY01", "12", bank=bid, parent=invoice)
     await accept(payment)
     outlook = (await client.get(ROOT + "/outlook", headers=treasurer_headers)).json()
     assert outlook["cash"] == "422.00" and outlook["collectible"] == "111.00"
+    path = "/api/v1/field/statements"
+    assert (await client.get(path,headers=viewer_headers)).status_code == 403
+    groups = (await client.get(path,headers=treasurer_headers)).json()["groups"]
+    customer = next(g for g in groups if g["party"]=="C01 Example")
+    assert customer["paid"]=="12.00" and customer["balance"]=="111.00"
+    assert customer["aging"][-1]=="111.00"
+    assert customer["items"][0]["settlements"][0][0]=="PAY01"
     for source, value, status in [
         (invoice, "123", 409),
         (payment, "12", 200),

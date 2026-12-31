@@ -40,7 +40,7 @@ const header = (mode?: string) =>
   mode === 'journal'
     ? journalTemplate
     : mode === 'Bill' || mode === 'Invoice'
-      ? 'reference,date,due,description,amount,budget'
+      ? 'reference,date,due,description,amount,budget,party'
       : template;
 const fields = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
@@ -350,7 +350,7 @@ export default function Onboarding({
                   {mode === 'Bill' || mode === 'Invoice' ? (
                     <p>
                       Import original unpaid items only. Include the approved budget reference for
-                      budgeted bills. Leave the final column empty for invoices. Approval posts
+                      budgeted bills. Leave budget empty for invoices. Use the same party code and name for every row from a supplier or customer. Approval posts
                       costs or income and an outstanding balance.
                     </p>
                   ) : (
@@ -425,6 +425,7 @@ export default function Onboarding({
                       <tr>
                         {header(b.mode)
                           .split(',')
+                          .slice(0,b.rows[0]?.length)
                           .map((x) => (
                             <th key={x}>{x}</th>
                           ))}

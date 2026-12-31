@@ -109,6 +109,7 @@ def schedule(rows, x):
         amount = unit if index + 1 < x["months"] else net - index * unit
     return {
         "kind": kind,
+        **({"party":x["party"]} if kind == "Bill" and x.get("party") else {}),
         "parent": x["id"],
         "effective": str(due),
         "amount": str(amount),

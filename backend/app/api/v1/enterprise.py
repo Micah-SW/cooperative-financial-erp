@@ -48,6 +48,7 @@ class Proposal(BaseModel):
         "Department",
         "Opening",
     ]
+    party: str | None = Field(default=None, min_length=2, max_length=100)
     expected: Decimal | None = Field(default=None, max_digits=15, decimal_places=2)
     alternative: str | None = Field(default=None, min_length=3, max_length=180)
     alternative_impact: Decimal | None = Field(default=None, max_digits=15, decimal_places=2)
@@ -99,6 +100,7 @@ async def validate(db, p, rows):
         p.effective <= today() or p.kind in ("Budget", "Commitment", "Subscription", "Decision"),
         "Future posting date",
     )
+    ensure(not p.party or p.kind in ("Bill", "Asset", "Subscription", "Invoice"), "Unexpected trading party")
     business_case = [p.expected, p.alternative, p.alternative_impact, p.rationale]
     if any(v is not None for v in business_case):
         ensure(p.kind == "Decision" and all(v is not None for v in business_case),
@@ -203,6 +205,8 @@ async def validate(db, p, rows):
             await check_open(db,date.fromisoformat(x["effective"]))
         await check_open(db, today())
         return
+    if x["kind"] == "Subscription":
+        ensure(p.party == x.get("party"), "Supplier differs from subscription")
     if p.kind == "Depreciation" or x["kind"] == "Subscription":
         next_item = schedule(rows, x)
         ensure(

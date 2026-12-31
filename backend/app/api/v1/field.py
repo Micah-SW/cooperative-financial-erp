@@ -698,3 +698,42 @@ def explain_variance(metric, earlier, current, prior, index):
         summary += " Expenses reduce the reported result."
     return {"from":start, "to":end, "summary":summary, "lines":lines,
             "balanced":earlier["balanced"] and current["balanced"]}
+
+
+@router.get("/statements")
+async def party_statements(db: AsyncSession = session, user: User = reader):
+    from app.services.outlook import money
+    from app.services.trade import accepted, approved_children, register
+
+    groups = {}
+    rows = await register(db)
+    day = today()
+    for item in sorted(accepted(rows), key=lambda r: (r["effective"], r["reference"])):
+        if item["kind"] not in ("Invoice", "Bill", "Asset"):
+            continue
+        side = "Customer" if item["kind"] == "Invoice" else "Supplier"
+        party = item.get("party")
+        # Never combine unidentified counterparties, even if descriptions match.
+        key = (side, party, None if party else item["id"])
+        group = groups.setdefault(key, dict(side=side, party=party, reference=item["reference"],
+                                            charged=Decimal(0), paid=Decimal(0), balance=Decimal(0),
+                                            aging=[Decimal(0)]*5, items=[]))
+        amount = Decimal(item["amount"])
+        applications = sorted((r for r in approved_children(rows,item) if r["kind"] == "Settlement"),
+                              key=lambda r: r["effective"])
+        paid = sum((Decimal(r["amount"]) for r in applications), Decimal(0))
+        due = date.fromisoformat(item["due"])
+        days = (day - due).days
+        group["aging"][sum(days > n for n in (0,30,60,90))] += amount-paid
+        group["charged"] += amount
+        group["paid"] += paid
+        group["balance"] += amount-paid
+        group["items"].append(dict(reference=item["reference"], date=item["effective"], due=item["due"],
+                                   amount=money(amount), paid=money(paid), balance=money(amount-paid),
+                                   settlements=[[r["reference"],r["effective"],money(Decimal(r["amount"]))]
+                                                for r in applications]))
+    for group in groups.values():
+        for field in ("charged","paid","balance"):
+            group[field] = money(group[field])
+        group["aging"] = [money(x) for x in group["aging"]]
+    return {"day":day,"groups":list(groups.values())}

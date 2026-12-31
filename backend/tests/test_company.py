@@ -355,6 +355,8 @@ TT-02,{today()},{today()},Another delivery,10.00,"""
     async def stage(**changes):
         return await client.post(path, headers=officer_headers, json={**batch, **changes})
 
+    extended = "\n".join(row + (",party" if i == 0 else ",Partner 01") for i,row in enumerate(csv.splitlines()))
+    assert (await stage(content=extended)).status_code == 200
     assert (await stage(content=csv.replace("TT-02", "TT-01"))).status_code == 409
     assert (await stage(control_total="66")).status_code == 409
     assert (await stage()).status_code == 200
