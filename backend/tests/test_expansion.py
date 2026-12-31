@@ -110,3 +110,27 @@ async def test_budget_revisions(client, officer_headers, treasurer_headers):
     items = (await client.get(root,headers=officer_headers)).json()["rows"]
     item = next(r for r in items if r["id"]==budget)
     assert item["cap"] == "110" and item["amount"] == "100" and item["remaining"] == "0"
+
+
+def test_remittance_identity():
+    from types import SimpleNamespace as Row
+    from app.services.remittance import MemberIndex
+
+    people = [Row(id=1, member_number="MEM-0001", full_name="አበበ ከበደ", phone="0912345678"),
+              Row(id=2, member_number="MEM-0002", full_name="Abebe Kebede", phone="+251912345678")]
+    def deposit(text, day=5, bank=1, person=1):
+        return Row(narrative=text, bank_account_id=bank, amount=350, statement_date=day,
+                   reconciled_to_id=person)
+
+    phrase = "Sender deposit ABC123"
+    index = MemberIndex(people, [deposit(phrase,day) for day in (1,2,3)])
+    assert index.suggest(deposit("አበበ፡ከበደ"))[0].id == 1
+    assert index.suggest(deposit("Abebe Kebede"))[0].id == 2
+    assert index.suggest(deposit("MEM-0001 and MEM-0002"))[0] is None
+    assert index.suggest(deposit("MEM-00012"))[0] is None
+    assert index.suggest(deposit("+251 912 345 678"))[0] is None
+    assert index.suggest(deposit("MEM-0001 Abebe Kebede"))[0] is None
+    assert index.suggest(deposit(phrase))[0].id == 1
+    assert index.suggest(deposit(phrase,bank=2))[0] is None
+    assert index.suggest(deposit(phrase,day=3))[0] is None
+    assert index.suggest(deposit("Abebex Kebede"))[0] is None

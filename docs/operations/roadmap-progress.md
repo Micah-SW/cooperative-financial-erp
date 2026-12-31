@@ -61,3 +61,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 15. Require independent review and current ceilings for budget revisions
 
 99/184 (53.8%). Budget coverage stays at 3 pending broader enforcement across modules. Keep original ceilings, reject stale revisions and reductions below reservations, and validate the exact final subscription date. Budget and trade tests passed.
+
+## 16. Use confirmed remittance history and withhold ambiguous member suggestions
+
+100/184 (54.3%). Bank matching advances from 2 to 3. Normalize Ethiopian mobile numbers and Unicode names, flag conflicting signals and use repeat confirmations on the same account and amount. Suggestions are advisory scores. Statistical calibration and broader local-language variants remain open.

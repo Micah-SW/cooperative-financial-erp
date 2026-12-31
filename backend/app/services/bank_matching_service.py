@@ -211,6 +211,16 @@ class BankMatchingService:
         members_stmt = select(Member).where(Member.status == "ACTIVE")
         active_members = (await db.execute(members_stmt)).scalars().all()
 
+        from app.services.remittance import MemberIndex
+
+        history = await db.scalars(select(BankStatementLine).where(
+            BankStatementLine.bank_account_id.in_({x.bank_account_id for x in lines}),
+            BankStatementLine.status == "RECONCILED",
+            BankStatementLine.reconciled_to_type == "MEMBER",
+            BankStatementLine.reconciled_by.is_not(None),
+            BankStatementLine.reconciled_to_id.is_not(None),
+        ).order_by(BankStatementLine.statement_date.desc(), BankStatementLine.id).limit(5000))
+        index = MemberIndex(active_members, history)
         references = {line.bank_reference.strip().upper() for line in lines}
         candidates = {}
         for query in (
@@ -226,8 +236,10 @@ class BankMatchingService:
         for line in lines:
             confidence = Decimal("0.00")
             rule = suggested_type = suggested_id = suggested_label = None
-            narr_norm = (line.narrative or "").strip().upper()
-            record = candidates.get(line.bank_reference.strip().upper())
+            reference = line.bank_reference.strip().upper()
+            record = candidates.get(reference)
+            if record and record.bank_account_id != line.bank_account_id:
+                record = None
             contrib_match = record if isinstance(record, Contribution) and record.total_amount == line.amount else None
             if contrib_match:
                 confidence = Decimal("100.00")
@@ -244,45 +256,22 @@ class BankMatchingService:
                     suggested_id = rent_match.id
                     suggested_label = f"Commercial Rent: {rent_match.tenant_name}"
 
-            # --- Tier 2: Member Number in Narrative ---
-            if confidence == Decimal("0.00"):
-                mem_match = re.search(r"MEM-(\d{4})", narr_norm)
-                if mem_match:
-                    mem_num = f"MEM-{mem_match.group(1)}"
-                    found_member = next((m for m in active_members if m.member_number == mem_num), None)
-                    if found_member:
-                        confidence = Decimal("95.00")
-                        rule = "TIER_2_MEMBER_NUMBER"
-                        suggested_type = "MEMBER"
-                        suggested_id = found_member.id
-                        suggested_label = f"Member: {found_member.full_name} ({found_member.member_number})"
-
-            # --- Tier 3: Phone Number in Narrative ---
-            if confidence == Decimal("0.00"):
-                for m in active_members:
-                    if m.phone and len(m.phone) >= 9 and m.phone in narr_norm:
-                        confidence = Decimal("90.00")
-                        rule = "TIER_3_PHONE_NUMBER_IN_NARRATIVE"
-                        suggested_type = "MEMBER"
-                        suggested_id = m.id
-                        suggested_label = f"Member: {m.full_name} ({m.member_number})"
-                        break
-
-            # --- Tier 4: Member Name Token Match in Narrative ---
-            if confidence == Decimal("0.00"):
-                for m in active_members:
-                    name_tokens = [tok for tok in m.full_name.upper().split() if len(tok) > 2]
-                    matches = sum(1 for tok in name_tokens if tok in narr_norm)
-                    if matches >= 2:
-                        confidence = Decimal("75.00")
-                        rule = "TIER_4_MEMBER_NAME_TOKEN_MATCH"
-                        suggested_type = "MEMBER"
-                        suggested_id = m.id
-                        suggested_label = f"Member: {m.full_name} ({m.member_number})"
-                        break
+            if confidence == 0 and reference in candidates:
+                rule = "REFERENCE_CONFLICT"
+                suggested_label = "Reference already present. Check account, amount and duplicate records."
+            elif confidence == 0 and line.amount > 0:
+                member, confidence, rule = index.suggest(line)
+                if member:
+                    suggested_type = "MEMBER"
+                    suggested_id = member.id
+                    suggested_label = f"Member: {member.full_name} ({member.member_number})"
+                    if rule == "PRIOR_CONFIRMED_REMITTANCES":
+                        suggested_label += " · Same account, amount and text on at least three confirmed days"
+                elif rule:
+                    suggested_label = "Conflicting or unknown identifiers. Verify the sender manually."
 
             # --- Tier 5: Configured Contribution Multiple ---
-            if confidence == Decimal("0.00") and line.amount > 0 and (line.amount % dues == Decimal("0.00")):
+            if not rule and confidence == Decimal("0.00") and line.amount > 0 and (line.amount % dues == Decimal("0.00")):
                 confidence = Decimal("60.00")
                 rule = "TIER_5_STANDARD_CONTRIBUTION_MULTIPLE"
                 suggested_type = "CONTRIBUTION"
