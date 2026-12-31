@@ -238,7 +238,7 @@ class BankMatchingService:
             rule = suggested_type = suggested_id = suggested_label = None
             reference = line.bank_reference.strip().upper()
             record = candidates.get(reference)
-            if record and record.bank_account_id != line.bank_account_id:
+            if record and record.bank_account_id and record.bank_account_id != line.bank_account_id:
                 record = None
             contrib_match = record if isinstance(record, Contribution) and record.total_amount == line.amount else None
             if contrib_match:

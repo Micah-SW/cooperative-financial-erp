@@ -432,3 +432,42 @@ test('invoice image stays local and requires explicit draft review', async ({pag
   await expect(page.locator('input[name="reference"]')).toHaveValue('');
   expect(unexpected).toEqual([]);
 });
+
+
+test('statement totals, account comparison and historical replay', async ({page}) => {
+  await signIn(page,'OFFICER');
+  await expect(page.getByText('December deposit').first()).toBeVisible();
+  await page.route('**/api/v1/enterprise', route => route.fulfill({json:{rows:[],agenda:[],today:'2026-12-31',banks:[]}}));
+  await page.route('**/api/v1/enterprise/**', route => route.fulfill({
+    json: route.request().url().endsWith('/history') ? [] : {alerts:[],matches:[],history:{},tasks:[],people:[]}
+  }));
+  await page.route('**/api/v1/field/timeline', route => route.fulfill({json:[]}));
+  await page.route('**/api/v1/field/statements', route => route.fulfill({json:{
+    day:'2026-12-31',groups:[{party:'Partner 01',reference:'R1',side:'Customer',charged:'200',paid:'50',balance:'150',
+      aging:['0','150','0','0','0'],items:[{reference:'R1',date:'2026-11-02',due:'2026-12-12',amount:'200',
+        paid:'50',balance:'150',settlements:[['P1','2026-12-15','50']]}]}]
+  }}));
+  await page.route('**/api/v1/field/replay', route => route.fulfill({json:{
+    ...route.request().postDataJSON(),rows:[['1010','Cash','ASSET','100','110','10']],differences:['0','0']
+  }}));
+  await page.route('**/api/v1/field/report', route => route.fulfill({json:{
+    from:'2026-10',to:'2026-11',summary:route.request().postDataJSON().text+' · ETB 120.00',balanced:true,lines:[]
+  }}));
+  await page.goto('/enterprise');
+  const tab = (name:string) => page.locator('nav.book-nav').getByRole('button',{name,exact:true}).click();
+  await tab('Register');
+  await page.getByText('Customer and supplier statements').click();
+  await page.getByLabel('Statement for').selectOption('R1');
+  await expect(page.getByText(/Outstanding 150.00/)).toBeVisible();
+  await expect(page.getByText(/P1 · 2026-12-15/)).toBeVisible();
+  await tab('Replay');
+  await page.getByLabel('First day-end').fill('2026-11-30');
+  await page.getByRole('button',{name:'Compare balances'}).click();
+  await expect(page.getByText(/recorded · ETB/)).toBeVisible();
+  await page.getByLabel('Basis').selectOption('restated');
+  await expect(page.getByText(/recorded · ETB/)).toHaveCount(0);
+  await tab('Reports');
+  await page.getByRole('button',{name:'Explain expenses last month'}).click();
+  await page.getByRole('button',{name:'Run report'}).click();
+  await expect(page.getByText('Explain expenses last month · ETB 120.00')).toBeVisible();
+});

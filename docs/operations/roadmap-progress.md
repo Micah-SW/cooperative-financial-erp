@@ -89,3 +89,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 22. Produce customer and supplier statements with settlement histories and aging
 
 105/184 (57.1%). Payables and receivables stay at 3 pending master counterparty records. Separate parties by exact label and side, keep unidentified items separate, and preserve legacy imports alongside the party column. Check combined consumption at import preview.
+
+## 23. Preserve exact reconciliation for historical credits without account metadata
+
+105/184 (57.1%). Coverage remains unchanged. Match the existing link validation for missing account metadata while blocking known account conflicts. Exact linking and remittance tests passed. Browser tests cover statement totals, change reports and clearing stale replay output.
