@@ -31,7 +31,10 @@ async def test_workspace(
         assert r.status_code == status, r.text
         return r.json()
 
-    assert len((await post("liquidity", {}))["weeks"]) == 13
+    forecast = await post("liquidity", {})
+    assert len(forecast["weeks"]) == 13
+    assert set(forecast["performance"]) == {"Revenue", "Expenses", "Surplus"}
+    assert forecast["performance"]["Revenue"]["months"] > 0
     await post("liquidity", {}, member_headers, 403)
     for name in [
         "net result",

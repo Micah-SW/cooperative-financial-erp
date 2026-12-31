@@ -21,3 +21,14 @@ async def test_reporting(client, admin_headers, officer_headers, treasurer_heade
     assert (await client.post(url, headers=admin_headers, json=loop)).status_code == 409
     staff = (await client.get("/api/v1/onboarding/structure", headers=admin_headers)).json()["staff"]
     assert any(s["position"] and s["position"]["manager"] == item["person"] for s in staff)
+
+
+def test_uncertainty():
+    from app.services.planning import horizons
+
+    series = {f"2025-{m:02}": str(m) for m in range(1, 10)}
+    first = horizons(series)[0]
+    assert first["range"] == ["6.00","10.00"]
+    assert first["tests"] == 6
+    assert horizons(series, ["2025-01"])[0]["range"] is None
+    assert horizons(series, ["2025-08"]) == []

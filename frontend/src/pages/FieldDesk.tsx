@@ -338,6 +338,7 @@ type LiquidityData = {
   cash: string;
   restricted: Record<string, string>;
   weeks: Week[];
+  performance?: Record<string, {months:number; recent_gaps:string[]; points: {months:number; change:string; tests:number; mae?:string; range?:string[]}[]}>;
   horizons: { months: number; change: string; tests: number; mae?: string }[];
   actuals: string[][];
   gaps?: string[];
@@ -438,6 +439,17 @@ export function Liquidity() {
                 </article>
               ))}
             </div>
+            <h2>Operating outlook · ETB</h2>
+            <p>Each estimate uses the last three completed months. The range applies the largest absolute error from up to 12 historical comparisons, with six required. Future results can fall outside it. Surplus requires both revenue and expense activity.</p>
+            {Object.entries(v.performance ?? {}).map(([name, series]) => <details key={name} className="book-item" open>
+              <summary>{name} · {series.months} observed months in five years</summary>
+              {series.recent_gaps.length > 0 && <p>Estimate withheld · missing activity in {series.recent_gaps.join(', ')}</p>}
+              {!!series.points.length && <div className="book-scroll"><table>
+                <thead><tr><th>Months ahead</th><th>Estimate</th><th>Historical range</th><th>Mean absolute error</th><th>Checks</th></tr></thead>
+                <tbody>{series.points.map(p => <tr key={p.months}><td>{p.months}</td><td>{amt(p.change)}</td>
+                  <td>{p.range?.map(amt).join(' to ') ?? 'Insufficient history'}</td><td>{p.mae ? amt(p.mae) : '—'}</td><td>{p.tests}</td></tr>)}</tbody>
+              </table></div>}
+            </details>)}
             {v.actuals.length > 0 && (
               <>
                 <h2>Recorded forecasts</h2>

@@ -40,10 +40,14 @@ def horizons(history, missing=()):
             for i in range(max(3, len(values) - h - 11), len(values) - h + 1)
             if not set(keys[i-3:i+h]).intersection(missing)
         ]
+        estimate_now = estimate(len(values))
+        # Historical miss envelope, not a probability interval.
+        spread = max(errors) if len(errors) >= 6 else None
         output.append(
             {
                 "months": h,
-                "change": money(estimate(len(values))),
+                "change": money(estimate_now),
+                "range": [money(estimate_now-spread), money(estimate_now+spread)] if spread is not None else None,
                 "tests": len(errors),
                 "mae": money(sum(errors) / len(errors)) if errors else None,
             }
@@ -150,6 +154,7 @@ async def liquidity(db, delay, collection, vacancy, extra, buffer):
     )
     actuals = recorded_errors(saved,view["history"],view.get("missing_months",[]))
     return {
+        "performance": await performance(db, now),
         "weeks": weeks,
         "cash": view["cash"],
         "restricted": restricted,
@@ -181,3 +186,36 @@ def recorded_errors(saved, history, missing):
             predicted = Decimal(point["change"])
             scored.append([str(row.through),model,str(h),money(predicted),money(actual),money(abs(predicted-actual))])
     return scored[::-1]
+
+
+async def performance(db, day):
+    """Use only complete calendar months and preserve gaps for each ledger class."""
+    from datetime import date
+
+    end = month(day)
+    start = end - 60
+    year, m = divmod(start, 12)
+    query = (select(JournalEntry.entry_date, Account.account_type,
+                    func.sum(JournalLine.credit_amount - JournalLine.debit_amount))
+             .select_from(JournalLine)
+             .join(Account, Account.id == JournalLine.account_id)
+             .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+             .where(JournalEntry.entry_date >= date(year, m+1, 1),
+                    JournalEntry.entry_date < day.replace(day=1),
+                    Account.account_type.in_(["REVENUE", "EXPENSE"]))
+             .group_by(JournalEntry.entry_date, Account.account_type))
+    values = {"Revenue": {}, "Expenses": {}}
+    for dt, kind, net in await db.execute(query):
+        row = values["Revenue" if kind == "REVENUE" else "Expenses"]
+        k = month(dt)
+        row[k] = row.get(k, ZERO) + (net if kind == "REVENUE" else -net)
+    rev, costs = values.values()
+    values["Surplus"] = {k: rev[k]-costs[k] for k in rev.keys() & costs.keys()}
+    result = {}
+    for name, data in values.items():
+        keys = {k:f"{k//12}-{k%12+1:02}" for k in range(start, end)}
+        gaps = [v for k,v in keys.items() if k not in data]
+        series = {v: data.get(k, ZERO) for k,v in keys.items()}
+        result[name] = {"months": len(data), "recent_gaps": [v for v in list(keys.values())[-3:] if v in gaps],
+                        "points": horizons(series, gaps)}
+    return result

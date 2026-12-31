@@ -33,3 +33,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 8. Offer reviewed lease and contract statements and technician inspection outcomes
 
 92/184 (50.0%). Tenant and contractor portals each advance from 1 to 2. Office requests can explicitly include paid invoices or certification, payment and retention details. Existing links keep their scope and expiration. Persistent accounts and offline field work remain open.
+
+## 9. Forecast revenue, expenses and surplus with historical error ranges
+
+93/184 (50.5%). Financial forecasting advances from 2 to 3. Use posted ledger movements across four horizons, withhold estimates across gaps and expose observed error ranges after six comparisons. These ranges are descriptive and require validation against operating history.
