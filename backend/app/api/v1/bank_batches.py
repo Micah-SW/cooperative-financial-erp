@@ -30,11 +30,21 @@ router = APIRouter()
 
 @router.post("/batches/preview")
 async def preview_statement(
+    bank_account_id: uuid.UUID | None = Form(None),
     file: UploadFile = File(...),
     current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.OFFICER, UserRole.TREASURER, UserRole.CASHIER)),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
-    return await bank_matching_service.preview(db, await file.read(2_000_001))
+    content = await file.read(2_000_001)
+    if (file.filename or "").lower().endswith(".xml"):
+        from app.models import BankAccount
+        from app.services.camt import credit_csv
+
+        bank = await db.get(BankAccount, bank_account_id) if bank_account_id else None
+        if not bank or not bank.is_active:
+            raise NotFoundException("Select an active account before opening XML.")
+        content = credit_csv(content, bank.account_number)
+    return await bank_matching_service.preview(db, content)
 
 
 @router.post("/batches/upload", response_model=BankStatementBatchResponse, status_code=status.HTTP_201_CREATED)
@@ -51,7 +61,7 @@ async def upload_statement_batch(
         bank_account_id=bank_account_id,
         filename=file.filename or "statement.csv",
         content=content,
-        file_format="CSV",
+        file_format="CAMT053" if (file.filename or "").lower().endswith(".xml") else "CSV",
         uploaded_by=current_user.id,
     )
     await db.commit()

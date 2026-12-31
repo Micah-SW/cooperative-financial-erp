@@ -97,3 +97,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 24. Preserve identity dates and route expiring documents for renewal
 
 106/184 (57.6%). Identity and documents advance from 2 to 3. Apply the policy notice window, reject expired documents and invalid dates, refresh the member profile, and keep omitted dates on updates. Binding evidence to specific document revisions remains open.
+
+## 25. Import reconciled credit-only camt.053 statements for manual review
+
+107/184 (58.2%). External integrations advance from 1 to 2. Validate a limited ETB XML profile against the selected account, preserve file deduplication and check booked balances before review. Synthetic import and duplicate tests passed. Bank certification and live integrations remain open.

@@ -44,7 +44,7 @@ export function BankImport({
     setError('');
     setBusy(true);
     const form = new FormData();
-    form.append('bank_account_id', account);
+    if (account) form.append('bank_account_id', account);
     form.append('file', source);
     try {
       const result = await apiPost<Row[]>('/bank/batches/' + action, form, {
@@ -90,7 +90,7 @@ export function BankImport({
       {['ADMIN', 'TREASURER', 'OFFICER'].includes(user?.role || '') && <MatchReview reload={reload} />}
       <Button variant="outline" className="gap-2" onClick={() => setMode('import')}>
         <Upload size={16} />
-        {am ? 'መግለጫ ጫን' : 'Import CSV'}
+        {am ? 'መግለጫ ጫን' : 'Import statement'}
       </Button>
       <Modal
         maxWidth={mode === 'account' ? 'lg' : '4xl'}
@@ -138,7 +138,7 @@ export function BankImport({
           <div className="work-form">
             <label>
               {am ? 'የባንክ ሂሳብ' : 'Bank account'}
-              <select disabled={busy} value={account} onChange={(e) => choose(e.target.value)}>
+              <select disabled={busy} value={account} onChange={(e) => {choose(e.target.value);setRows([]);setFile(undefined);}}>
                 <option value="">Select account</option>
                 {accounts
                   .filter((a) => a.is_active)
@@ -151,13 +151,15 @@ export function BankImport({
             </label>
             <p>
               UTF-8 CSV · 2 MB · 2,000 credits maximum. Include date (YYYY-MM-DD), reference and amount.
-              Narrative and balance are optional. Importing creates review records only.
+              Narrative and balance are optional. For camt.053 XML, select the matching account first.
+              Use a single ETB statement with booked credits only and opening and closing booked balances.
+              Importing creates review records only.
             </p>
             <input
               type="file"
               aria-label="Credit CSV"
               disabled={busy}
-              accept=".csv,text/csv"
+              accept=".csv,text/csv,.xml,application/xml"
               onChange={(e) => {
                 setRows([]);
                 setFile(undefined);
@@ -190,7 +192,7 @@ export function BankImport({
                               <td key={k}>
                                 <input
                                   aria-label={k + ' row ' + (index + 2)}
-                                  disabled={busy}
+                                  disabled={busy || file?.name.toLowerCase().endsWith('.xml')}
                                   className="min-w-32"
                                   value={r[k]}
                                   onChange={(e) => {

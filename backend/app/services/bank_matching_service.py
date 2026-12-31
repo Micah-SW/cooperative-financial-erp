@@ -126,6 +126,9 @@ class BankMatchingService:
         if (await db.execute(dup_stmt)).scalar_one_or_none():
             raise ValidationError("This bank statement file has already been uploaded.")
 
+        if file_format.upper() == "CAMT053":
+            from app.services.camt import credit_csv
+            content = credit_csv(content, bank_acc.account_number)
         rows = await self.preview(db, content)
         lines_data = []
         for index, row in enumerate(rows, start=2):

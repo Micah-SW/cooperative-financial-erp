@@ -245,3 +245,35 @@ async def test_worker_continues_after_error():
     sessions[0].commit.assert_not_awaited()
     sessions[1].commit.assert_awaited_once()
     sessions[2].commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_camt(db_session, admin_user, admin_headers, client):
+    from app.models import BankAccount
+    from app.services.camt import credit_csv
+    from app.core.exceptions import ValidationError
+
+    bank = BankAccount(bank_name="Sample",account_number="009090",branch="North",account_holder="Sample")
+    db_session.add(bank)
+    await db_session.commit()
+    content = b"""<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+      <BkToCstmrStmt><Stmt><Acct><Id><Othr><Id>009090</Id></Othr></Id><Ccy>ETB</Ccy></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="ETB">10.00</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+      <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="ETB">40.05</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+      <Ntry><AcctSvcrRef>ABC-123</AcctSvcrRef><Amt Ccy="ETB">30.05</Amt><CdtDbtInd>CRDT</CdtDbtInd>
+      <Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>2025-11-25</Dt></BookgDt><AddtlNtryInf>Test</AddtlNtryInf></Ntry>
+      </Stmt></BkToCstmrStmt></Document>"""
+    for bad in [content.replace(b"40.05",b"41.05"),content.replace(b"009090",b"999999"),
+                content.replace(b"ETB",b"USD"), content.replace(b"CRDT",b"DBIT"),
+                content.replace(b"BOOK",b"PDNG"),b"<!DOCTYPE test>"+content]:
+        with pytest.raises(ValidationError):
+            credit_csv(bad, bank.account_number)
+    async def send(action):
+        return await client.post("/api/v1/bank/batches/"+action,headers=admin_headers,
+                                 data={"bank_account_id":str(bank.id)},
+                                 files={"file":("sample.xml",content,"application/xml")})
+    preview = await send("preview")
+    assert preview.json()[0]["balance"]=="40.05", preview.text
+    result = await send("upload")
+    assert result.status_code==201 and result.json()["file_format"]=="CAMT053", result.text
+    assert (await send("upload")).status_code == 422

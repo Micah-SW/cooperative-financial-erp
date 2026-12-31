@@ -114,3 +114,12 @@ In **Setup → Individual permissions**, an administrator can restrict officer s
 | V | Validate forecasting and maintenance estimates on representative records, select optimization targets and integrate certified third-party services. The conversational assistant remains deferred. |
 
 Before live use, test large registers, review access, verify reporting in both languages, complete independent security review, recover the vault and database on the target host and obtain business-owner approval.
+
+
+## Bank statement exchange
+
+Select an active account before choosing a camt.053 XML file. The importer accepts one UTF-8 ETB account statement with an exact account identifier, booked opening and closing balances (OPBD and CLBD), chronological booking dates, and up to 2,000 positive individual booked credits. Use one bank reference per entry. The upload must fit within 2 MB.
+
+Mixed debit statements, reversals, batches of transactions inside an entry, missing references, and differences in the closing balance require reconciliation outside this importer. Never remove debits to make a bank statement pass. Request a supported extract or use the separate CSV credit workflow. The XML adapter supports a subset of the format. It has been exercised with synthetic statements only.
+
+Import creates items for human review. A suggestion score expresses a rule match. It does not authorize a payment. Shared names, phone numbers or conflicting identities require investigation. The history rule looks for three distinct earlier confirmed days with the same account, amount and normalized narrative in the recent history window.
