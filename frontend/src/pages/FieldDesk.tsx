@@ -635,7 +635,7 @@ export function Findings({auditor}:{auditor:boolean}) {
 }
 
 
-type Comparison = { path: string[][]; first: string | null; p05: string; median: string; breach: number };
+type Comparison = { earliest: number | null; path: string[][]; first: string | null; p05: string; median: string; breach: number };
 export function Compare() {
   const [result, set] = useState<Comparison>();
   const [err, error] = useState('');
@@ -665,6 +665,7 @@ export function Compare() {
     {err && <p role="alert">{err}</p>}
     {result && <>
       <p role="status"><strong>{result.breach}%</strong> of 1,000 trials end a week below buffer. Lowest weekly headroom · ETB {amt(result.median)} median and {amt(result.p05)} at the 5th percentile.</p>
+      <p>{result.earliest ? 'Earliest payment with every week-end buffer intact under maximum stress · week ' + result.earliest : 'No payment week preserves every week-end buffer under maximum stress.'} Check intraweek obligations before scheduling.</p>
       <p>Each trial pairs longer delays with higher overruns using uniform assumptions. Receipts after week 13 fall outside this view. These scenarios have no effect on the books.</p>
       <div className="book-scroll"><table>
         <caption>Week-end cash above buffer · ETB · {result.first ? 'First stressed shortfall in week of ' + result.first : 'No stressed shortfall'}</caption>

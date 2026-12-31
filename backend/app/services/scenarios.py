@@ -21,14 +21,14 @@ def compare(plan, spend, week, overrun, delay, buffer):
     inflows = [cents(w["inflow"]) for w in weeks]
     outflows = [cents(w["outflow"]) for w in weeks]
 
-    def run(lag, surcharge, payment=cost):
+    def run(lag, surcharge, payment=cost, due=week):
         balance = opening
         path = []
         for i, expense in enumerate(outflows):
             balance -= expense
             if i >= lag:
                 balance += inflows[i - lag]
-            if i + 1 == week:
+            if i + 1 == due:
                 balance -= (payment * (100 + surcharge) + 50) // 100
             path.append(balance)
         return path
@@ -43,7 +43,11 @@ def compare(plan, spend, week, overrun, delay, buffer):
         lows.append(min(run(quantile * (delay + 1) // 10000,
                             quantile * (overrun + 1) // 10000)))
     lows.sort()
+    # Earliest feasible payment under the joint worst case, including weeks before payment.
+    earliest = next((i for i in range(1, len(weeks) + 1)
+                     if min(run(delay, overrun, due=i)) >= 0), None)
     return {
+        "earliest": earliest,
         "path": [[w["start"], display(a), display(b), display(b - a)]
                  for w, a, b in zip(weeks, base, stressed)],
         "p05": display(lows[49]), "median": display(lows[499]),

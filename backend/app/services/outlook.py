@@ -211,6 +211,7 @@ async def sites(db):
                 "area": str(u.floor_area_sqm or "—"),
                 "open": sum(x.status != "COMPLETED" for x in work),
                 "inspection": inspection(work, today()),
+                "cycles": service_cycles(work, today()),
                 "jobs": len(work),
             }
         )
@@ -286,3 +287,27 @@ def supplier_signals(expenses, limit):
                     refs = ", ".join(x.voucher_number or str(x.id) for x in window)
                     yield f"{vendor} · ETB {sum(x.amount for x in window)} in five days below individual threshold {limit} · {refs}"
                     window = []
+
+
+def service_cycles(work, day):
+    """Estimate recurring service by category with out-of-sample interval errors."""
+    from statistics import median
+
+    groups = defaultdict(set)
+    active = set()
+    for job in work:
+        if job.status not in ("COMPLETED", "CANCELLED"):
+            active.add(job.category)
+        elif job.status == "COMPLETED" and job.completed_at and job.completed_at.date() <= day:
+            groups[job.category].add(job.completed_at.date())
+    cycles = []
+    for category, dates in groups.items():
+        if len(dates) < 4 or category in active:
+            continue
+        gaps = [(b - a).days for a, b in itertools.pairwise(sorted(dates))][-12:]
+        errors = [abs(gaps[i] - int(median(gaps[:i]))) for i in range(2, len(gaps))]
+        interval = int(median(gaps))
+        due = max(dates) + timedelta(days=interval)
+        cycles.append(dict(category=category, due=str(due), days=(due-day).days,
+                           interval=interval, tests=len(errors), mae=round(sum(errors)/len(errors), 1)))
+    return sorted(cycles, key=lambda x: (x["days"], x["category"]))

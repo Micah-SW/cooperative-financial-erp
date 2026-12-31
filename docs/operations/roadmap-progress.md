@@ -17,3 +17,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 4. Compare 13 weeks of live cash with correlated construction and collection shocks
 
 86/184 (46.7%). Digital twin advances from 1 to 2 and simulation from 2 to 3. Compare paired weekly paths and 1000 repeatable trials. Financing events, calibration and a synchronized whole-company model remain open.
+
+## 5. Optimize project timing under stress and backtest service cycles by unit
+
+88/184 (47.8%). Optimization and predictive maintenance each advance from 0 to 1. Test all 13 payment weeks and estimate repeat service with historical errors. Equipment failure prediction and multi-project scheduling remain open.

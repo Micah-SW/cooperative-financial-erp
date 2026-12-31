@@ -24,3 +24,24 @@ async def test_compare(client,treasurer_headers,member_headers):
     result = await client.post(url,json=body,headers=treasurer_headers)
     assert result.json()["path"][-1][-1] == "-20.11"
     assert (await client.post(url,json=dict(body,week=14),headers=treasurer_headers)).status_code == 422
+
+
+def test_earliest_week():
+    plan = {"cash":"0", "weeks":[{"start":str(i),"inflow":"20","outflow":"0"} for i in range(13)]}
+    assert compare(plan,Decimal("40"),1,50,1,Decimal(0))["earliest"] == 4
+    assert compare(plan,Decimal("40"),1,50,1,Decimal(1))["earliest"] is None
+
+
+def test_service_cycles():
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from app.services.outlook import service_cycles
+
+    day = datetime(2026,1,23).date()
+    jobs = [SimpleNamespace(category="HVAC",status="COMPLETED",completed_at=datetime(2026,1,d))
+            for d in [1,6,11,11,18,25]]
+    assert service_cycles(jobs, day) == [dict(category="HVAC", due=str(day), interval=5,
+                                               tests=1, mae=2, days=0)]
+    jobs.append(SimpleNamespace(category="HVAC",status="REPORTED"))
+    assert not service_cycles(jobs,day)

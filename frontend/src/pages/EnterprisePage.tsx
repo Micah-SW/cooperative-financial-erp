@@ -86,6 +86,7 @@ type Data = {
       jobs: number;
       open: number;
       inspection?: string;
+      cycles?: { category: string; due: string; interval: number; tests: number; mae: number; days: number }[];
     }[];
     projects: {
       id: string;
@@ -739,6 +740,16 @@ export default function EnterprisePage() {
             <>
               <section className="desk-panel">
                 <Plans sites={data.sites} edit={send} />
+                <h2>Service outlook</h2>
+                <p>Next service by category, using up to 12 recent intervals. Requires four distinct completion dates and no open job in that category. Error measures earlier estimates against subsequent jobs.</p>
+                <div className="book-scroll"><table>
+                  <thead><tr><th>Site / unit</th><th>Category</th><th>Typical interval</th><th>Estimated date</th><th>Mean absolute error</th></tr></thead>
+                  <tbody>
+                    {data.sites.units.flatMap(u => (u.cycles ?? []).map(c => ({...c, site:u.site, unit:u.unit, id:u.id}))).sort((a,b) => a.days-b.days).map(c =>
+                      <tr key={c.id + c.category}><td>{c.site} / {c.unit}</td><td>{c.category}</td><td>{c.interval} days</td><td>{c.due}{c.days <= 0 && ' · Review'}</td><td>{c.mae} days · {c.tests} checks</td></tr>)}
+                  </tbody>
+                </table></div>
+                {!data.sites.units.some(u => u.cycles?.length) && <p>No eligible service history yet.</p>}
                 <h2>Unit directory</h2>
                 <p>
                   Select a unit for rent and service history. Inspection dates use typical intervals
