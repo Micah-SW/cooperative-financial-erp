@@ -32,3 +32,15 @@ def test_uncertainty():
     assert first["tests"] == 6
     assert horizons(series, ["2025-01"])[0]["range"] is None
     assert horizons(series, ["2025-08"]) == []
+
+
+def test_earned_value():
+    from datetime import date
+    from app.api.v1.field import earned_value
+
+    x = dict(start="2026-01-01", target="2026-01-11", percent="40", budget="100", spent="50", remaining="60")
+    assert earned_value(x,date(2026,1,6)) == dict(earned="40.00", planned="50.00", schedule="-10.00",
+                                                spi="0.80", cpi="0.80", headroom="-10.00")
+    assert earned_value(x,date(2027,1,6))["planned"] == "100.00"
+    assert earned_value(x,date(2025,1,6))["spi"] is None
+    assert "schedule" not in earned_value(dict(x,target=None),date(2026,1,6))

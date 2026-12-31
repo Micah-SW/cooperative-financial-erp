@@ -191,7 +191,7 @@ def stress(view, chance, extra):
 
 
 async def sites(db):
-    from app.models import Project, Property, RentalUnit
+    from app.models import Project, Property, RentalUnit, RentInvoice
 
     names = {p.id: p.name for p in await db.scalars(select(Property))}
     units = []
@@ -200,6 +200,14 @@ async def sites(db):
             select(MaintenanceWorkOrder).where(MaintenanceWorkOrder.status != "CANCELLED")
         )
     )
+    rentals = defaultdict(lambda: [ZERO, ZERO, ZERO])
+    now = today()
+    for bill in await db.scalars(select(RentInvoice).where(RentInvoice.status != "CANCELLED")):
+        total = rentals[bill.rental_unit_id]
+        total[0] += bill.rent_amount
+        total[1] += bill.paid_amount
+        if bill.due_date < now:
+            total[2] += bill.rent_amount - bill.paid_amount
     for u in await db.scalars(select(RentalUnit).order_by(RentalUnit.unit_number)):
         work = [x for x in jobs if x.rental_unit_id == u.id]
         units.append(
@@ -207,6 +215,9 @@ async def sites(db):
                 "site": names.get(u.property_id),"id":str(u.id),"siteId":str(u.property_id),
                 "unit": u.unit_number,
                 "rent": money(u.monthly_rent),
+                "invoiced": money(rentals[u.id][0]),
+                "collected": money(rentals[u.id][1]),
+                "overdue": money(rentals[u.id][2]),
                 "occupied": u.is_occupied,
                 "area": str(u.floor_area_sqm or "—"),
                 "open": sum(x.status != "COMPLETED" for x in work),

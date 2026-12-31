@@ -361,12 +361,30 @@ async def survey(i: UUID, p: Survey, db: AsyncSession = session, user: User = di
         dict(
             **p.model_dump(mode="json"),
             project=str(i),
+            start=str(project.start_date),
+            target=str(project.target_completion_date) if project.target_completion_date else None,
             budget=str(project.budget),
             spent=str(project.spent),
         ),
     )
     await db.commit()
     return {"ok": True}
+
+
+def earned_value(x, day):
+    budget = Decimal(x["budget"])
+    spent = Decimal(x["spent"])
+    earned = budget * Decimal(x["percent"]) / 100
+    metrics = dict(earned=f"{earned:.2f}", cpi=f"{earned/spent:.2f}" if spent else None,
+                   headroom=f"{budget-spent-Decimal(x['remaining']):.2f}")
+    if x.get("start") and x.get("target"):
+        start, target = date.fromisoformat(x["start"]), date.fromisoformat(x["target"])
+        if target > start:
+            elapsed = min(max((day-start).days, 0), (target-start).days)
+            planned = budget * elapsed / (target-start).days
+            metrics.update(planned=f"{planned:.2f}", schedule=f"{earned-planned:.2f}",
+                           spi=f"{earned/planned:.2f}" if planned else None)
+    return metrics
 
 
 @router.get("/plans")
@@ -381,6 +399,7 @@ async def plans(db: AsyncSession = session, user: User = reader):
             dict(
                 **x,
                 date=str(s.through),
+                **earned_value(x, s.through),
                 variance=f"{earned - Decimal(x['spent']):.2f}",
                 forecast=str(Decimal(x["spent"]) + Decimal(x["remaining"])),
             )

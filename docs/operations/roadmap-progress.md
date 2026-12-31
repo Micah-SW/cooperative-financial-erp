@@ -37,3 +37,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 9. Forecast revenue, expenses and surplus with historical error ranges
 
 93/184 (50.5%). Financial forecasting advances from 2 to 3. Use posted ledger movements across four horizons, withhold estimates across gaps and expose observed error ranges after six comparisons. These ranges are descriptive and require validation against operating history.
+
+## 10. Connect floor plans to lease collections and surveys to schedule performance
+
+95/184 (51.6%). Floor plans and construction intelligence advance from 2 to 3. Show invoice performance by unit and preserve dated survey baselines with earned value, budget and schedule variance. Planned spending is linear. Change orders and phased baselines remain open.

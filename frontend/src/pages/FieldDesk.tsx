@@ -181,6 +181,10 @@ export function FieldDesk({ role }: { role: string }) {
 type Unit = {
   id: string;
   siteId: string;
+  inspection?: string;
+  invoiced?: string;
+  collected?: string;
+  overdue?: string;
   site: string;
   unit: string;
   area: string;
@@ -200,6 +204,12 @@ type Survey = {
   project: string;
   percent: string;
   certificate: string;
+  earned: string;
+  headroom: string;
+  cpi?: string;
+  planned?: string;
+  schedule?: string;
+  spi?: string;
   variance: string;
   forecast: string;
   date: string;
@@ -272,6 +282,12 @@ export function Plans({
           <p className="book-note">
             {u.unit} · {u.area} m² · ETB {amt(u.rent)} / month · {u.open} open work orders
           </p>
+          {u.invoiced && <div className="book-stats">
+            <article className="book-note">All invoiced · ETB<strong>{amt(u.invoiced)}</strong></article>
+            <article className="book-note">Paid against invoices<strong>{amt(u.collected ?? '0')}</strong></article>
+            <article className="book-note">Past due · ETB<strong>{amt(u.overdue ?? '0')}</strong></article>
+            <article className="book-note">Inspection estimate<strong>{u.inspection ?? 'Awaiting history'}</strong></article>
+          </div>}
           {edit && (
             <details key={u.id + p?.version}>
               <summary>Place unit on the 12 × 20 grid</summary>
@@ -297,12 +313,15 @@ export function Plans({
       {sites.projects.map((x) => (
         <details key={x.id}>
           <summary>{x.name} · Progress surveys</summary>
+          <p>Schedule assumes uniform spending from start to target. An index below 1 indicates slower progress or higher cost than planned. Each survey keeps its original dates and budget.</p>
           {data?.surveys
             .filter((a) => a.project === x.id)
             .map((a, i) => (
               <p key={i}>
                 {a.date} · {a.certificate} · {a.percent}% complete · Earned value less cost{' '}
                 {amt(a.variance)} ETB · Forecast total {amt(a.forecast)} ETB
+                <br/>Earned ETB {amt(a.earned)} · Cost index {a.cpi ?? '—'} · Forecast budget remaining ETB {amt(a.headroom)}
+                <br/>{a.planned && a.schedule ? <>Planned ETB {amt(a.planned)} · Schedule variance ETB {amt(a.schedule)} · Schedule index {a.spi ?? '—'}</> : 'No dated schedule baseline'}
               </p>
             ))}
           {edit && (
