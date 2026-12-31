@@ -9,8 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.enterprise import dispatch, ensure, reader, session
-from app.api.v1.onboarding import admin
+from app.api.v1.enterprise import dispatch, ensure, maker, reader, session
+from app.api.v1.onboarding import admin, staff_directory
+from app.services.trade import accepted, register
 from app.models import Control, User
 from app.services.controls import lock, record, today
 
@@ -34,6 +35,13 @@ class Start(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     template: UUID
     subject: str = Field(min_length=5, max_length=200)
+
+
+class BranchRequest(Start):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    branch: UUID
+    officer: UUID
+    event: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
 class Review(BaseModel):
@@ -76,7 +84,9 @@ def view(case, steps, actor, names):
             actions = ["Approve", "Decline"]
     return dict(
         id=str(case.id),
-        subject=case.payload["subject"],
+        subject=(f'[{case.payload["branch_name"]}] ' if "branch_name" in case.payload else "")
+        + case.payload["subject"],
+        branch=case.payload.get("branch"),
         title=case.payload["title"],
         actions=actions,
         status=status,
@@ -163,15 +173,60 @@ async def retire(key: UUID, db: AsyncSession = session, user: User = admin):
 @router.post("/start")
 async def start(p: Start, db: AsyncSession = session, user: User = dispatch):
     await lock(db, exclusive=True)
+    return await submit_case(p, db, user)
+
+
+async def branch_for(db, user):
+    _, posts = await staff_directory(db)
+    unit = posts.get(str(user.id), {}).get("unit")
+    branches = [u for u in accepted(await register(db)) if u["kind"] == "Branch"]
+    for branch in branches:
+        if branch["id"] == unit:
+            return branch
+    raise HTTPException(403, "An active branch position is required")
+
+
+@router.get("/branch")
+async def branch_config(db: AsyncSession = session, user: User = maker):
+    branch = await branch_for(db, user)
+    data = await workspace(db, user)
+    templates = {
+        t["id"]: t["title"] for t in data["templates"]
+        if all(s["owner"] != str(user.id) and s["owner"] in data["names"] for s in t["stages"])
+    }
+    return {"branch": branch["id"], "officer": str(user.id), "templates": templates}
+
+
+@router.post("/branch")
+async def submit_branch(p: BranchRequest, db: AsyncSession = session, user: User = maker):
+    await lock(db, exclusive=True)
+    branch = await branch_for(db, user)
+    if p.officer != user.id or branch["id"] != str(p.branch):
+        raise HTTPException(403, "Branch assignment changed")
+    key = f"branch-case/{p.event}"
+    existing = await db.scalar(select(Control).where(Control.key == key))
+    if existing:
+        ensure(
+            existing.author == user.id and existing.kind == "stage-case"
+            and all(existing.payload.get(k) == v for k, v in p.model_dump(mode="json").items()),
+            "Conflicting delivery",
+        )
+        return {"id": str(existing.id), "event": p.event}
+    result = await submit_case(p, db, user, key, branch["description"])
+    return {**result, "event": p.event}
+
+
+async def submit_case(p: Start, db, user, delivery_key=None, branch_name=None):
     template = await active_template(db, p.template)
     names = await reviewers(db)
     ensure(
         all(s["owner"] in names and s["owner"] != str(user.id) for s in template.payload["stages"]),
         "Select independent active reviewers",
     )
-    item = await record(
-        db, "stage-case", user.id, dict(**p.model_dump(mode="json"), **template.payload)
-    )
+    payload = dict(**p.model_dump(mode="json"), **template.payload)
+    if branch_name:
+        payload["branch_name"] = branch_name
+    item = await record(db, "stage-case", user.id, payload, key=delivery_key)
     key = str(item.id)
     await db.commit()
     return {"id": key}

@@ -1,3 +1,6 @@
+import os
+from tempfile import TemporaryDirectory
+
 import pytest
 
 
@@ -37,6 +40,100 @@ async def test_reporting(
         "staff"
     ]
     assert any(s["position"] and s["position"]["manager"] == item["person"] for s in staff)
+
+
+@pytest.mark.asyncio
+async def test_offline_branch(
+    client, admin_headers, officer_headers, treasurer_headers, admin_user, officer_user,
+    treasurer_user, member_headers,
+):
+    root = "/api/v1/enterprise"
+    stages = "/api/v1/field/stages"
+    endpoint = stages + "/branch"
+    assert (await client.get(endpoint, headers=officer_headers)).status_code == 403
+    branch = (await client.post(root, headers=officer_headers, json=dict(
+        kind="Branch", reference="B1", description="North office", effective="2024-01-01",
+        amount=0,
+    ))).json()["id"]
+    assert (await client.post(root + "/review/" + branch, headers=treasurer_headers,
+                              json={"approve": True, "reason": "Verified"})).status_code == 200
+    assert (await client.post("/api/v1/onboarding/position", headers=admin_headers, json=dict(
+        unit=branch, person=str(officer_user.id), title="Clerk",
+    ))).status_code == 200
+    reviewers = [dict(owner=str(u.id), title="Check records", days=2)
+                 for u in (admin_user, treasurer_user)]
+    template = (await client.post(stages + "/template", headers=admin_headers, json=dict(
+        title="Site inspection", stages=reviewers,
+    ))).json()["id"]
+    config = (await client.get(endpoint, headers=officer_headers)).json()
+    assert config.pop("templates")[template] == "Site inspection"
+    if binary := os.getenv("ERP_GATEWAY_TEST_BINARY"):
+        with TemporaryDirectory(prefix="erp-branch-") as tmp_path:
+            await exercise_gateway(binary, tmp_path, officer_headers, template)
+    data = dict(**config, event="a"*32, template=template, subject="Inspect pump")
+    for actor in (member_headers, admin_headers):
+        assert (await client.post(endpoint, json=data, headers=actor)).status_code == 403
+    for field in ("branch", "officer"):
+        assert (await client.post(endpoint, headers=officer_headers,
+                                  json={**data, field: str(admin_user.id)})).status_code == 403
+    async def send(**changes):
+        return await client.post(endpoint, json={**data, **changes}, headers=officer_headers)
+    assert (await send(amount=10)).status_code == 422
+    result = await send()
+    assert result.status_code == 200, result.text
+    assert (await send(subject="Different request")).status_code == 409
+    await client.post(stages + "/retire/" + template, headers=admin_headers)
+    assert (await send()).json() == result.json()
+    assert (await send(event="b"*32)).status_code == 409
+    cases = (await client.get(stages, headers=admin_headers)).json()["items"]
+    assert [c["subject"] for c in cases] == ["[North office] Inspect pump"] + (
+        ["[North office] Verify roof"] if binary else []
+    )
+
+
+async def exercise_gateway(binary, tmp_path, headers, template):
+    """Exercise the Go client against the test session without production services."""
+    import asyncio
+    import json
+    import secrets
+    import socket
+    import subprocess
+
+    import uvicorn
+    from app.main import app
+
+    key = secrets.token_hex(32)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="error"))
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+
+        async def call(action):
+            env = dict(os.environ, ERP_QUEUE_KEY=key, ERP_BRANCH_TOKEN="")
+            if action in ("init", "sync"):
+                env["ERP_BRANCH_TOKEN"] = headers["Authorization"].split()[1]
+            result = await asyncio.to_thread(
+                subprocess.run,
+                [binary, "gateway", "-action", action, "-dir", str(tmp_path),
+                 "-url", origin, "-template", template],
+                env=env, input="Verify roof", text=True, capture_output=True, timeout=20,
+            )
+            assert result.returncode == 0, result.stderr
+            return json.loads(result.stdout)
+
+        try:
+            async with asyncio.timeout(10):
+                while not server.started:
+                    await asyncio.sleep(0.05)
+            await call("init")
+            event = (await call("add"))["queued"]
+            assert (await call("status"))["pending"] == [event]
+            assert (await call("sync"))["Event"] == event
+            assert not (await call("status"))["pending"]
+        finally:
+            server.should_exit = True
+            await task
 
 
 def test_uncertainty():

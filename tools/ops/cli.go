@@ -20,6 +20,7 @@ var commands = []entry{
 	{"inspector", "Check a read-only ERP journal and audit snapshot", Inspector},
 	{"simulate", "Stress-test a 13-week cash plan", Simulate},
 	{"monitor", "Watch live probe history and state changes", Monitor},
+	{"gateway", "Queue encrypted branch reviews and retry delivery", Gateway},
 	{"doctor", "Report local tools and build revision", doctor},
 }
 

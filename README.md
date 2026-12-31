@@ -100,14 +100,21 @@ pwsh -NoProfile -File scripts/wanza.ps1 -CheckBrowser
 
 The launcher creates an isolated database, loads fictional records, checks the ledger and audit trail, restores a copy and opens five role workspaces in Chrome. It removes the temporary project on exit. Add `-Keep` to explore the demo afterward. Follow the [Wanza guide](docs/business/wanza-rehearsal.md) for local sign-in and cleanup.
 
+## Operator tools
+
+The [Go operations guide](tools/ops/README.md) covers seven optional tools. Run `erp help` for commands. Operators can monitor readiness, verify archive checksums, rehearse recovery and inspect a read-only ledger snapshot. Planners can compare 13-week cash scenarios. Branch officers can queue encrypted operational requests offline and deliver them to the existing review inbox after reconnecting.
+
+The gateway requires an approved branch assignment and an online officer session to synchronize. Review decisions and financial posting stay in the ERP.
+
 ## Automated checks
 
-See the [contributor guide](.github/CONTRIBUTING.md) for local commands and the [security policy](.github/SECURITY.md) for private reports. All three workflows run on pushes to `main` and pull requests targeting `main`. Contributors can open **Checks** on a pull request and expand a failed step to see the command and error. Maintainers can also select **Run workflow** from each workflow page.
+See the [contributor guide](.github/CONTRIBUTING.md) for local commands and the [security policy](.github/SECURITY.md) for private reports. All four workflows run on pushes to `main` and pull requests targeting `main`. Contributors can open **Checks** on a pull request and expand a failed step to see the command and error. Maintainers can also select **Run workflow** from each workflow page.
 
 | Check | What it verifies |
 | --- | --- |
 | [API and business rules](.github/workflows/tests.yml) | Selected Python 3.11 regression tests cover sign-in, member records, ledger entries, audit history, reporting, scenarios, enterprise workflows and release review. |
-| [Documentation checks](.github/workflows/docs.yml) | A [standalone Go utility](tools/doccheck/) checks local links and image paths. Go is only needed to develop or run the checker. |
+| [Go operations](.github/workflows/operations.yml) | Checks formatting, vet, race tests, Linux, Windows and macOS builds and a branch delivery to a disposable ERP. |
+| [Documentation checks](.github/workflows/docs.yml) | A [standalone Go utility](tools/doccheck/) checks local links and image paths. The main ERP runs without the Go toolchain. |
 | [Production build and browser tests](.github/workflows/tests.yml) | Node.js 22 builds the TypeScript client. Playwright then checks the built app in Chromium using synthetic API responses. |
 | [PostgreSQL checks](.github/workflows/postgres.yml) | A disposable PostgreSQL 16 instance exercises migration upgrades and downgrades, database triggers and the member lifecycle. Skipped integration tests fail the check. |
 

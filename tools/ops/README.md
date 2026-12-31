@@ -33,3 +33,15 @@ Each seeded trial uses a common stress percentile for delay and cost. BreachPerc
 ## 6. Live operations monitor
 
 Use `bin/erp monitor -url https://erp.example.org -interval 10s` in an ANSI terminal. All Sentinel probe options apply. Submit an empty line to refresh, c to reset history or q to quit. The display retains 30 samples and four state transitions in memory. An exclamation mark indicates a sample with alerts. For logs use `-plain -count 6`. A bounded run exits unsuccessfully when the last sample has active alerts.
+
+## 7. Offline branch gateway
+
+Use a private local directory on a filesystem supporting hard links. Restrict its ACL to one officer. Provision a unique random 32-byte key in hexadecimal as ERP_QUEUE_KEY through the workstation's secret manager. Keep a protected recovery copy separate from the queue. Never commit queue files or keys. The key protects the assignment and pending requests with AES-256-GCM. A lost key makes them unreadable.
+
+1. In the ERP, approve a Branch, assign the officer directly to it and publish an operational template with independent reviewers. Set ERP_BRANCH_TOKEN to the officer's current bearer token in a private shell for online operations only.
+2. Run `bin/erp gateway -action init -dir /private/north -url https://erp.example.org`. Record the template UUID from the result. The assignment is bound to that server, officer and branch. Clear the token before going offline.
+3. Run `printf '%s' 'Inspect the west pump' | bin/erp gateway -action add -dir /private/north -template TEMPLATE_UUID`. Each add creates a distinct request. Run `bin/erp gateway -dir /private/north` to inspect pending event IDs and cached templates. Avoid personal data in subjects.
+4. Supply a fresh officer token and run `bin/erp gateway -action sync -dir /private/north -url https://erp.example.org`. Save the event and case receipts privately. Remove the token afterward. Reviewers see the branch in the subject under Operational review workflows.
+5. Retry sync after lost connections. The server checks the assignment and independent reviewers and stores a unique delivery key. Identical retries return the original case ID. Conflicts, retired templates, changed assignments, damaged files and missing receipts keep requests pending. Reconcile them with the supervisor before resubmitting. Never delete a queue as a retry strategy. Use a new directory for a changed assignment or template catalog after reconciliation.
+
+This is manual, one-way store-and-forward for operational review requests. It grants no offline approval, posting or user-management authority. It cannot recover deleted local files or replicate the database. Run one sync process per queue. Use HTTPS except in a disposable loopback test.

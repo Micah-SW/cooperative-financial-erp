@@ -33,3 +33,15 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./... && GOOS=windows go build ./... && GOOS=darwin go build ./...
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - run: go build -o "$RUNNER_TEMP/erp" ./cmd/erp
+      - name: Sync a queued branch request to an isolated ERP
+        working-directory: backend
+        env:
+          ENVIRONMENT: test
+          TEST_DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+        run: |
+          python -m pip install ".[dev]"
+          ERP_GATEWAY_TEST_BINARY="$RUNNER_TEMP/erp" python -m pytest -q tests/test_expansion.py::test_offline_branch
