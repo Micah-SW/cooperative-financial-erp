@@ -1,0 +1,28 @@
+name: Bug report
+description: Reproduce a problem using synthetic data.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. For security issues use the [private reporting instructions](https://github.com/Micah-SW/cooperative-financial-erp/blob/main/.github/SECURITY.md).
+        Never include real records, screenshots of live systems, tokens or database dumps.
+  - type: input
+    id: environment
+    attributes:
+      label: Version, platform and affected role
+      placeholder: Commit, browser or Docker version, cashier
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps using fictional records
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed results
+      description: Include the impact on work, approvals or balances.
+    validations:
+      required: true

@@ -2,6 +2,7 @@
 
 [![ERP tests](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/tests.yml)
 [![PostgreSQL checks](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/postgres.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/postgres.yml)
+[![Documentation checks](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/Micah-SW/cooperative-financial-erp/actions/workflows/docs.yml)
 
 A self-hosted ERP for Ethiopian cooperatives that collect member savings, rent commercial property and oversee construction. Follow a deposit from the bank statement to a member receipt, check what cash remains after commitments and bring the underlying entries to a board meeting. Accounts are kept in Ethiopian birr (ETB).
 
@@ -101,13 +102,16 @@ The launcher creates an isolated database, loads fictional records, checks the l
 
 ## Automated checks
 
-Click either badge above to see recent runs on GitHub. Both workflows run on pushes to `main` and pull requests targeting `main`. Contributors can open **Checks** on a pull request and expand a failed step to see the command and error. Maintainers can also select **Run workflow** from either workflow page.
+See the [contributor guide](.github/CONTRIBUTING.md) for local commands and the [security policy](.github/SECURITY.md) for private reports. All three workflows run on pushes to `main` and pull requests targeting `main`. Contributors can open **Checks** on a pull request and expand a failed step to see the command and error. Maintainers can also select **Run workflow** from each workflow page.
 
 | Check | What it verifies |
 | --- | --- |
-| [API and business rules](.github/workflows/tests.yml) | Selected Python 3.11 regression tests cover sign-in, member records, ledger entries, audit history, reporting and enterprise workflows. |
+| [API and business rules](.github/workflows/tests.yml) | Selected Python 3.11 regression tests cover sign-in, member records, ledger entries, audit history, reporting, scenarios, enterprise workflows and release review. |
+| [Documentation checks](.github/workflows/docs.yml) | A [standalone Go utility](tools/doccheck/) checks local links and image paths. Go is only needed to develop or run the checker. |
 | [Production build and browser tests](.github/workflows/tests.yml) | Node.js 22 builds the TypeScript client. Playwright then checks the built app in Chromium using synthetic API responses. |
 | [PostgreSQL checks](.github/workflows/postgres.yml) | A disposable PostgreSQL 16 instance exercises migration upgrades and downgrades, database triggers and the member lifecycle. Skipped integration tests fail the check. |
+
+Weekly [Dependabot checks](.github/dependabot.yml) propose updates for Actions, npm, Python and Docker. Review the changes and test results before merging.
 
 The jobs need no deployment secrets. When reproducing the database checks locally, use a dedicated, disposable test database. The migration tests **remove and recreate tables**. The automated checks cover selected suites. Run the [Wanza rehearsal](#run-the-rehearsal) separately to exercise the full application and database restore.
 

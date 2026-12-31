@@ -1,0 +1,19 @@
+name: Workflow improvement
+description: Propose a change for staff, members or operators.
+body:
+  - type: markdown
+    attributes:
+      value: Use fictional examples only. This request will be public.
+  - type: textarea
+    id: need
+    attributes:
+      label: Who needs this and what takes too much effort today?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would demonstrate that the change works?
+      description: Include a sample outcome and any approval or privacy limits.
+    validations:
+      required: true

@@ -41,7 +41,8 @@ jobs:
           tests/test_ledger.py tests/test_ledger_verification.py tests/test_audit.py
           tests/test_audit_hash_chain.py tests/test_income_period.py tests/test_migration.py
           tests/test_release_workflows.py tests/test_executive.py tests/test_enterprise.py
-          tests/test_company.py
+          tests/test_company.py tests/test_capability_expansion.py tests/test_expansion.py
+          tests/test_release_review.py tests/test_scenarios.py
 
   frontend:
     name: Production build and browser tests
