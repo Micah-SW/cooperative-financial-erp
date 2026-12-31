@@ -29,3 +29,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 7. Assign staff positions and validate reporting lines in approved units
 
 90/184 (48.9%). Organizational hierarchy advances from 2 to 3. Administrator updates are versioned and reject inactive staff, unapproved units and reporting cycles. Permissions remain separate. Vacancies and effective-dated transfers remain open.
+
+## 8. Offer reviewed lease and contract statements and technician inspection outcomes
+
+92/184 (50.0%). Tenant and contractor portals each advance from 1 to 2. Office requests can explicitly include paid invoices or certification, payment and retention details. Existing links keep their scope and expiration. Persistent accounts and offline field work remain open.

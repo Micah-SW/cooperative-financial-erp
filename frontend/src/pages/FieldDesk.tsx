@@ -55,6 +55,8 @@ type Ticket = {
   status: string;
   subject: string;
   expires?: string;
+  detailed?: boolean;
+  inspection?: string;
   reply?: string;
   outcome?: string;
 };
@@ -108,6 +110,10 @@ export function FieldDesk({ role }: { role: string }) {
               Message shared with recipient
               <input required minLength={4} maxLength={150} name="subject" />
             </label>
+            {kind !== 'Technician' && <label key={kind + '-detail'}>
+              <input type="checkbox" name="detailed" value="true" />
+              Include {kind === 'Tenant' ? 'full lease invoice and payment history' : 'certificates, payment and retention details'}
+            </label>}
           </div>
           <div className="book-tools">
             <button disabled={busy}>Request link</button>
@@ -136,6 +142,8 @@ export function FieldDesk({ role }: { role: string }) {
             {x.expires && ' · ' + new Date(x.expires).toLocaleString()}
           </small>
           <h3>{x.subject}</h3>
+          {x.detailed && <strong>Includes detailed financial statement</strong>}
+          {x.inspection && <p>Inspection · {x.inspection}</p>}
           {x.reply && <p>External reply · {x.reply}</p>}
           {x.outcome && <p>Outcome · {x.outcome}</p>}
           {role !== 'AUDITOR' && ['Pending', 'Issued', 'Replied'].includes(x.status) && (

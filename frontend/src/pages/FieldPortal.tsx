@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import './executive.css';
 
-type Item = { kind: string; subject: string; reference: string; lines: string[][] };
+type Item = { columns?: string[]; kind: string; subject: string; reference: string; lines: string[][] };
 export default function FieldPortal() {
   const [access] = useState(() => {
     const [id, token] = location.hash.slice(1).split('.');
@@ -10,7 +10,7 @@ export default function FieldPortal() {
   const [item, show] = useState<Item>();
   const [message, set] = useState('Opening request…');
   const [busy, update] = useState(false);
-  async function send(text?: string) {
+  async function send(text?: string, inspection?: string) {
     update(true);
     try {
       const r = await fetch('/api/v1/field/access', {
@@ -18,7 +18,7 @@ export default function FieldPortal() {
         credentials: 'omit',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...access, reply: text ? { text } : undefined }),
+        body: JSON.stringify({ ...access, reply: text ? { text, inspection } : undefined }),
       });
       if (!r.ok) {
         show(undefined);
@@ -57,6 +57,13 @@ export default function FieldPortal() {
             <>
               <small>{item.reference}</small>
               <h2>{item.subject}</h2>
+              {item.columns?.length ? <>
+                <h3>Statement · ETB</h3>
+                {!item.lines.length && <p>No records for this request.</p>}
+                {item.lines.map((line,i) => <dl className="book-note" key={i}>
+                  {line.map((value,j) => <div className="board-title" key={j}><dt>{item.columns?.[j]}</dt><dd>{value}</dd></div>)}
+                </dl>)}
+              </> : <>
               <p>
                 {item.kind === 'Tenant'
                   ? 'Open invoices · due date · balance in ETB'
@@ -69,13 +76,23 @@ export default function FieldPortal() {
                   {line.join(' · ')}
                 </p>
               ))}
+              </>}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void send(String(new FormData(e.currentTarget).get('text')).trim());
+                  const input = new FormData(e.currentTarget);
+                  const text = String(input.get('text')).trim();
+                  if (text.length < 3) { set('Enter at least three characters.'); return; }
+                  void send(text, input.get('inspection')?.toString());
                 }}
               >
                 <div className="book-fields">
+                  {item.kind === 'Technician' && <label>Inspection result
+                    <select name="inspection" required defaultValue="">
+                      <option value="">Select outcome</option>
+                      {['Completed','Parts needed','Unsafe','Further visit'].map(v => <option key={v}>{v}</option>)}
+                    </select>
+                  </label>}
                   <label>
                     {item.kind === 'Technician'
                       ? 'Work completed or materials needed'

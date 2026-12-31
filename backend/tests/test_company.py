@@ -63,8 +63,17 @@ async def test_workspace(
         await post("access", {"id": key, "token": "x" * 43}, {}, 404)
         page = await post("access", cred, {})
         assert page["kind"] == kind and "target" not in page
+        assert not page["columns"]
+        if kind != "Technician":
+            extra = await post("requests", dict(**opt, subject="Check statement", detailed=True))
+            auth = await post("issue/" + extra["id"], {}, treasurer_headers)
+            statement = await post("access", dict(**extra, **auth), {})
+            assert ("Balance" if kind == "Tenant" else "Retention") in statement["columns"]
+            await post("access", dict(**extra, **auth, reply={"text":"Done","inspection":"Unsafe"}), {}, 409)
+            await post("resolve/" + extra["id"], {"text":"revoke"})
+            await post("access", dict(**extra, **auth), {}, 404)
         if kind != "Contractor":
-            await post("access", dict(**cred, reply={"text": "Request complete"}), {})
+            await post("access", dict(**cred, reply={"text": "Request complete", "inspection":"Parts needed" if kind=="Technician" else None}), {})
         await post("resolve/" + key, {"text": "reviewed"})
         await post("access", cred, {}, 404)
     assert (await client.get(root + "requests", headers=member_headers)).status_code == 403

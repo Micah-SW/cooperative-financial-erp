@@ -44,6 +44,7 @@ async def forecast(p: Plan, db: AsyncSession = session, user: User = reader):
 
 
 class Request(BaseModel):
+    detailed: bool = False
     kind: Literal["Tenant", "Contractor", "Technician"]
     target: UUID
     subject: str = Field(min_length=4, max_length=150)
@@ -126,6 +127,7 @@ async def queue(db: AsyncSession = session, user: User = reader):
                 status=state,
                 expires=expires,
                 reply=answer.payload["text"] if answer else None,
+                inspection=answer.payload.get("inspection") if answer else None,
                 outcome=close.payload["text"] if close else None,
             )
         )
@@ -193,10 +195,14 @@ async def resolve(i: UUID, p: Text, db: AsyncSession = session, user: User = rea
     return {"ok": True}
 
 
+class FieldReply(Text):
+    inspection: Literal["Completed", "Parts needed", "Unsafe", "Further visit"] | None = None
+
+
 class Access(BaseModel):
     id: UUID
     token: str = Field(min_length=43, max_length=43)
-    reply: Text | None = None
+    reply: FieldReply | None = None
 
 
 @router.post("/access")
@@ -228,10 +234,33 @@ async def access(p: Access, response: Response, db: AsyncSession = session):
     req = Request.model_validate(item.payload)
     x = await source(db, req)
     if p.reply:
+        if p.reply.inspection:
+            ensure(req.kind == "Technician", "Only work orders support inspection results")
         await record(db, "field-answer", None, p.reply.model_dump(), f"field-answer-{p.id}")
         await db.commit()
         return {"ok": True}
-    if req.kind == "Tenant":
+    columns = []
+    if req.detailed and req.kind == "Tenant":
+        columns = ["Invoice", "Due", "Status", "Rent", "Paid", "Balance"]
+        lines = [[r.invoice_number, str(r.due_date), r.status, str(r.rent_amount),
+                  str(r.paid_amount), str(r.rent_amount-r.paid_amount)]
+                 for r in await db.scalars(select(RentInvoice).where(
+                     RentInvoice.lease_id == x.id, RentInvoice.status != "CANCELLED"
+                 ).order_by(RentInvoice.due_date, RentInvoice.invoice_number))]
+    elif req.detailed and req.kind == "Contractor":
+        from app.models import ContractorRetention, Expense
+
+        columns = ["Milestone", "Certificate", "Status", "Gross", "Net", "Payment", "Retention", "Release due", "Release"]
+        rows = await db.execute(select(ProjectMilestone, Expense.status, ContractorRetention)
+            .outerjoin(Expense, ProjectMilestone.expense_id == Expense.id)
+            .outerjoin(ContractorRetention, (ContractorRetention.milestone_id == ProjectMilestone.id)
+                       & (ContractorRetention.contract_id == x.id))
+            .where(ProjectMilestone.contract_id == x.id).order_by(ProjectMilestone.milestone_number))
+        lines = [[m.title, m.engineer_certificate_ref or "-", m.status, str(m.gross_amount),
+                  str(m.net_payable_amount), payment or "-", str(m.retention_amount),
+                  str(held.release_due_date) if held else "-", held.status if held else "-"]
+                 for m, payment, held in rows]
+    elif req.kind == "Tenant":
         lines = [
             [r.invoice_number, str(r.due_date), str(r.rent_amount - r.paid_amount)]
             for r in await db.scalars(
@@ -255,7 +284,7 @@ async def access(p: Access, response: Response, db: AsyncSession = session):
     else:
         unit = await db.get(RentalUnit, x.rental_unit_id) if x.rental_unit_id else None
         lines = [[unit.unit_number if unit else "Common area", x.category, x.priority, x.status]]
-    return {"kind": req.kind, "reference": reference(x), "subject": req.subject, "lines": lines}
+    return {"columns": columns, "kind": req.kind, "reference": reference(x), "subject": req.subject, "lines": lines}
 
 
 class Placement(BaseModel):
