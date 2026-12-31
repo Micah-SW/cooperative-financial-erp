@@ -29,3 +29,7 @@ Checks cover ordered entries, contiguous line numbers starting at one, one posit
 Run `bin/erp simulate -plan example.plan -runs 100000 -workers 4 -seed 817`. Supply 13 weekly start dates and nonnegative ETB strings. Cash minus the buffer is the initial available amount. The baseline excludes the proposed payment. The stressed path pays it in the selected week with maximum percentage overrun and maximum collection delay in weeks. EarliestFeasible searches all 13 payment weeks. An empty date means none.
 
 Each seeded trial uses a common stress percentile for delay and cost. BreachPercent is the share of paths with a negative week-end available balance. P05 and Median summarize trial minima. These are assumption-driven scenarios. The Go generator differs from the backend generator. Increasing concurrency preserves Go results for a fixed seed.
+
+## 6. Live operations monitor
+
+Use `bin/erp monitor -url https://erp.example.org -interval 10s` in an ANSI terminal. All Sentinel probe options apply. Submit an empty line to refresh, c to reset history or q to quit. The display retains 30 samples and four state transitions in memory. An exclamation mark indicates a sample with alerts. For logs use `-plain -count 6`. A bounded run exits unsuccessfully when the last sample has active alerts.
