@@ -169,3 +169,4 @@ Start with the [isolated rehearsal or local installation](docs/operations/setup.
 | [docs](docs/README.md) | Business guides, operations, engineering and archived plans |
 
 **Keep private data out of this public repository.** Use fictional examples when reporting issues. See the [reporting guidance](.github/SECURITY.md) for sensitive concerns.
+Copyright © 2026 Mikiyas Getnet. Licensed under AGPL-3.0.
