@@ -19,3 +19,7 @@ Run `bin/guardian -rehearse ../..` only from this directory in a trusted checkou
 Use a restricted read-only connection to a consistent PostgreSQL snapshot. From this directory run `psql -X -q -v ON_ERROR_STOP=1 -f snapshot.sql | bin/inspector` with pipeline failure propagation, or use `-file /private/snapshot.csv`. Add `-head HEX` to require an independently recorded audit head for the same snapshot. No credentials are consumed by Inspector.
 
 Checks cover ordered entries, contiguous line numbers starting at one, one positive side per line, two-decimal ETB arithmetic, balancing per journal, audit sequence and predecessor links. The export omits names and payloads. Run the backend's full verify-audit and verify-ledger checks as well. Link checks alone cannot authenticate payloads or prove snapshot completeness.
+
+## 4. Operator CLI
+
+`bin/erp help` lists the same commands bundled in one executable. Use `bin/erp sentinel -h` for flags and `bin/erp doctor` to report the platform, build revision when available and presence of optional tools on PATH. Doctor does not contact services or print environment values. All commands preserve their standalone exit status.
