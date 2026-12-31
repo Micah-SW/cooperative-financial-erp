@@ -7,3 +7,9 @@ Build with Go 1.25 on Windows, Linux or macOS. From this directory run `go test 
 Run `bin/sentinel -url https://erp.example.org -disk /srv -vault /srv/vault -daily /srv/backups/daily -min-mib 1024 -max-age 26h -json` from a scheduler. A nonzero exit means a failed check or configuration error. Point probes at trusted endpoints. Use HTTPS off loopback. The service user needs directory listing access.
 
 The API, database connectivity and migration status come from /api/v1/health. An unknown revision triggers an alert. The disk is local to the probe. Vault and daily checks run only when paths are supplied. They check a populated directory and modification time of a nonempty encrypted archive respectively. They cannot certify decryption, worker status or recovery.
+
+## 2. Vault Guardian
+
+Run `bin/guardian -archive /private/daily/coop_erp_backup_SAMPLE.sql.gz.enc` after each backup. It checks the encrypted file header and streams a SHA-256 comparison with the adjacent .sha256 file. Supply `-sha256 HEX` from a separately protected record to avoid trusting the sidecar. A matching digest alone cannot prove authenticity or recoverability.
+
+Run `bin/guardian -rehearse ../..` only from this directory in a trusted checkout. This executes the repository's PowerShell 7.2+ release drill, builds disposable Docker services on port 47592 and uses the [release rehearsal prerequisites](../../docs/operations/setup.md). Schedule it separately from archive checks. It restores synthetic PostgreSQL data and encrypted documents into a second cluster and volume and verifies retrieval. It never restores the selected archive. Keep rehearsal logs private and test actual off-site recovery separately.
