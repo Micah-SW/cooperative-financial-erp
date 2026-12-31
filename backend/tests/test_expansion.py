@@ -134,3 +134,22 @@ def test_remittance_identity():
     assert index.suggest(deposit(phrase,bank=2))[0] is None
     assert index.suggest(deposit(phrase,day=3))[0] is None
     assert index.suggest(deposit("Abebex Kebede"))[0] is None
+
+
+@pytest.mark.asyncio
+async def test_duplicate_privacy(client, db_session, admin_user, auditor_headers, officer_headers):
+    from app.models import Member
+    from app.services.controls import today
+
+    for i, phone in enumerate(("0912345678", "+251912345678")):
+        db_session.add(Member(member_number=f"QA-00{i}", full_name="Sample", phone=phone,
+                              email=("Demo" if i else "demo")+"@example.org",
+                              date_joined=today(), created_by=admin_user.id))
+    await db_session.commit()
+    path = "/api/v1/onboarding/duplicates"
+    assert (await client.get(path,headers=officer_headers)).status_code == 403
+    res = await client.get(path,headers=auditor_headers)
+    assert {x["reason"] for x in res.json()["groups"]} == {"Email","Phone"}
+    assert "912345678" not in res.text and "@example.org" not in res.text
+    report = await client.get("/api/v1/onboarding/health", headers=auditor_headers)
+    assert report.json()["assurance"]["issues"]["potential_duplicate_groups"] == 2

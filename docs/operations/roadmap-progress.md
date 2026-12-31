@@ -65,3 +65,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 16. Use confirmed remittance history and withhold ambiguous member suggestions
 
 100/184 (54.3%). Bank matching advances from 2 to 3. Normalize Ethiopian mobile numbers and Unicode names, flag conflicting signals and use repeat confirmations on the same account and amount. Suggestions are advisory scores. Statistical calibration and broader local-language variants remain open.
+
+## 17. Identify shared contact and identity records without exporting sensitive values
+
+101/184 (54.9%). Data quality advances from 2 to 3. Report daily duplicate groups and link current candidates to individual member review. No automatic merges. Organization-wide remediation and report quality indicators remain open.

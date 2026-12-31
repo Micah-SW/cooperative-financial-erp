@@ -382,6 +382,13 @@ async def sign(i: UUID, d: Decision, db: AsyncSession = session, user: User = ch
     return {"posted": len(entries)}
 
 
+@router.get("/duplicates")
+async def duplicates(db: AsyncSession = session,
+                     user: User = Depends(require_role(UserRole.ADMIN, UserRole.AUDITOR))):
+    from app.services.workflows import duplicate_groups
+    return {"groups": await duplicate_groups(db)}
+
+
 @router.get("/health")
 async def diagnostics(
     db: AsyncSession = session, user: User = Depends(require_role(UserRole.ADMIN, UserRole.AUDITOR))

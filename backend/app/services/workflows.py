@@ -134,6 +134,7 @@ async def assurance(db):
     checks = {k: v["status"] for k, v in result["checks"].items()}
     funds, projects = await reconciliation(db)
     issues = {
+        "potential_duplicate_groups": len(await duplicate_groups(db)),
         "fund_variances": sum(not x.is_reconciled for x in funds),
         "project_variances": sum(not x.is_reconciled for x in projects),
         "expired_identity": await db.scalar(
@@ -169,3 +170,26 @@ async def active_keys(db):
     from app.api.v1.reviews import sources
 
     return list(await sources(db, str(today())[:7]))
+
+
+async def duplicate_groups(db):
+    """Return internal member references only. Shared contact details can be legitimate."""
+    from collections import defaultdict
+    from app.models import Member, MemberKYC
+    from app.services.remittance import normalize, phones
+
+    groups = defaultdict(dict)
+    stmt = (select(Member.id, Member.member_number, Member.phone, Member.email,
+                   MemberKYC.id_type, MemberKYC.id_number)
+            .outerjoin(MemberKYC, MemberKYC.member_id == Member.id)
+            .order_by(Member.member_number))
+    for member, number, phone, email, kind, identity in await db.execute(stmt):
+        keys = [("Phone", p) for p in phones(phone)]
+        if email and email.strip():
+            keys.append(("Email", normalize(email.strip())))
+        if kind and identity and identity.strip():
+            keys.append(("Identity", (normalize(kind.strip()), normalize(identity.strip()))))
+        for key in keys:
+            groups[key][member] = number
+    return [dict(reason=key[0], members=[dict(id=str(i), number=n) for i,n in people.items()])
+            for key, people in groups.items() if len(people) > 1]

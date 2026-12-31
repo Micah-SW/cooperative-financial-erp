@@ -223,6 +223,17 @@ type Health = {
   events: [string, string | null][];
   assurance: { day: string; checks: Record<string, string>; issues: Record<string, number> };
 };
+function DuplicateReview() {
+  const {data,err} = useList<{groups: {reason:string; members:{id:string;number:string}[]}[]}>('duplicates');
+  return <details>
+    <summary>Current duplicate checks · {data?.groups?.length ?? '…'}</summary>
+    <p>Shared contacts can be legitimate. Review each member before making any change. The daily audit count is a separate snapshot.</p>
+    {err && <p role="alert">{err}</p>}
+    {data?.groups?.map((g,i) => <p className="book-item" key={i}>
+      Shared {g.reason.toLowerCase()} · {g.members.map(m => <Link className="book-link" key={m.id} to={'/members/' + m.id}>{m.number} ↗ </Link>)}
+    </p>)}
+  </details>;
+}
 export function Operations() {
   const [release, select] = useState('');
   const { data, err } = useList<Health>('health');
@@ -233,6 +244,7 @@ export function Operations() {
         <div className="book-spread">
           <section className="desk-panel">
             <h2>Audit checks · {data.assurance.day}</h2>
+            <DuplicateReview />
             {Object.entries({ ...data.assurance.checks, ...data.assurance.issues }).map(([k, v]) => (
               <div className="board-title book-item" key={k}>
                 <span>{k.split('_').join(' ')}</span>
