@@ -1,7 +1,7 @@
 import InvoiceReader from './InvoiceReader';
 import { Inquiries, Organization, Operations } from './Services';
 import Onboarding from './Onboarding';
-import { Compare, Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
+import { LedgerReplay, Compare, Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
 import { useState, useEffect, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { apiGet, apiPost, getErrorMessage } from '../api/client';
@@ -466,6 +466,7 @@ export default function EnterprisePage() {
           {tab === 'Outlook' && <Outlook v={data.view} />}
           {tab === 'Replay' && (
             <>
+              <LedgerReplay today={data.today} />
               <div className="book-tools">
                 <label>
                   Daily observation{' '}

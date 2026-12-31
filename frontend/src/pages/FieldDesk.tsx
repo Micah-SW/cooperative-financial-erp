@@ -714,3 +714,42 @@ export function Compare() {
     </>}
   </section>;
 }
+
+
+type ReplayResult = { rows: string[][]; start: string; end: string; basis: string; differences: string[] };
+export function LedgerReplay({today}: {today:string}) {
+  const [snapshot, set] = useState<ReplayResult>();
+  const [busy, wait] = useState(false);
+  const [err, error] = useState('');
+  async function compare(e: Form) {
+    const values = form(e);
+    wait(true);
+    error('');
+    set(undefined);
+    try { set(await apiPost<ReplayResult>('/field/replay',values)); }
+    catch(ex) { error(getErrorMessage(ex)); }
+    finally { wait(false); }
+  }
+  return <section className="desk-panel">
+    <h2>Compare ledger balances</h2>
+    <p>Recorded balances include entries posted by each day-end in Addis Ababa. Restated balances include later entries effective by that date. Current account names are used throughout.</p>
+    <form onSubmit={compare} onChange={() => set(undefined)}>
+      <fieldset className="book-fields" disabled={busy}>
+        <label>First day-end<input type="date" required name="start" max={today} min="1900-01-01" /></label>
+        <label>Second day-end<input type="date" required name="end" defaultValue={today} max={today} min="1900-01-01" /></label>
+        <label>Basis<select name="basis"><option value="recorded">Recorded at the time</option><option value="restated">Restated today</option></select></label>
+        <button disabled={busy}>Compare balances</button>
+      </fieldset>
+    </form>
+    {err && <p role="alert">{err}</p>}
+    {snapshot && (snapshot.rows.length ? <div className="book-scroll">
+      <table><caption>{snapshot.basis} · ETB · Debits positive, credits negative</caption>
+        <thead><tr><th>Code</th><th>Account</th><th>Class</th><th>{snapshot.start}</th><th>{snapshot.end}</th><th>Change</th></tr></thead>
+        <tbody>{snapshot.rows.map(([code,name,kind,a,b,delta]) => <tr key={code}>
+          <th scope="row">{code}</th><td>{name}</td><td>{kind}</td><td>{amt(a)}</td><td>{amt(b)}</td><td>{amt(delta)}</td>
+        </tr>)}</tbody>
+        <tfoot><tr><th colSpan={3}>Debit less credit</th>{snapshot.differences.map((v,i)=><td key={i}>{amt(v)}</td>)}<td/></tr></tfoot>
+      </table>
+    </div> : <p>No postings on this basis through {snapshot.end}.</p>)}
+  </section>;
+}

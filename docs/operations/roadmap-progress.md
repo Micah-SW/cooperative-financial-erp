@@ -53,3 +53,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 13. Explore approved multi-hop trade relationships from journal trace
 
 98/184 (53.3%). Transaction visualization advances from 2 to 3. Traverse parent and application links, inspect paths and jump between postings. Exclude unapproved proposals and flag results exceeding 80 nodes. Broader networks across non-trade sources remain open.
+
+## 14. Compare historical ledger balances by posting cutoff or effective date
+
+99/184 (53.8%). Historical replay advances from 1 to 2. Compare two Addis Ababa day-ends, including or excluding later postings. Verify both trial balances. Names use current labels and nonfinancial operational history remains incomplete.

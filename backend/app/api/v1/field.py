@@ -600,3 +600,43 @@ async def construction_plan(p: ConstructionPlan, db: AsyncSession = session, use
 
     plan = await liquidity(db, **Plan(buffer=p.buffer).model_dump())
     return compare(plan, **p.model_dump())
+
+
+class ReplayRange(BaseModel):
+    start: date
+    end: date
+    basis: Literal["recorded", "restated"]
+
+
+@router.post("/replay")
+async def replay(p: ReplayRange, db: AsyncSession = session, user: User = reader):
+    from sqlalchemy import case, func
+    from app.models import Account, JournalEntry, JournalLine
+    from app.services.outlook import money
+
+    ensure(date(1900,1,1) <= p.start <= p.end <= today(), "Select two ordered dates through today")
+
+    def cutoff(day):
+        # End of local business day expressed in UTC, including for naive SQLite storage.
+        return datetime.combine(day, datetime.min.time(), tzinfo=UTC) + timedelta(hours=21)
+
+    first = JournalEntry.entry_date <= p.start
+    last = JournalEntry.entry_date <= p.end
+    if p.basis == "recorded":
+        first = first & (JournalEntry.posted_at < cutoff(p.start))
+        last = last & (JournalEntry.posted_at < cutoff(p.end))
+    keys = Account.code, Account.name, Account.account_type
+    net = JournalLine.debit_amount - JournalLine.credit_amount
+    query = (select(*keys, func.sum(case((first, net), else_=0)), func.sum(net))
+             .select_from(JournalLine)
+             .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+             .join(Account, Account.id == JournalLine.account_id)
+             .where(last).group_by(*keys).order_by(Account.code))
+    rows = []
+    before = after = Decimal(0)
+    for code, name, kind, opening, closing in await db.execute(query):
+        rows.append([code, name, kind, money(opening), money(closing), money(closing-opening)])
+        before += opening
+        after += closing
+    return dict(rows=rows, basis=p.basis, start=p.start, end=p.end,
+                differences=[money(before), money(after)])

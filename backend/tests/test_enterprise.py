@@ -48,6 +48,15 @@ async def test_trade(
         assert (await client.post(url, headers=treasurer_headers, json=body)).status_code == 409
 
     await accept(await submit("Opening", "OP", "500", bank=bid))
+    period = dict(start="2023-12-31", end="2024-01-01", basis="restated")
+    url = "/api/v1/field/replay"
+    restated = (await client.post(url, json=period, headers=treasurer_headers)).json()
+    assert restated["differences"] == ["0.00","0.00"]
+    assert next(r for r in restated["rows"] if r[0]=="1010")[3:] == ["0.00","500.00","500.00"]
+    assert (await client.post(url, json=period, headers=viewer_headers)).status_code == 403
+    actual = await client.post(url, json=dict(period,basis="recorded"), headers=treasurer_headers)
+    assert actual.json()["rows"] == []
+    assert (await client.post(url, json=dict(period,end="2023-01-01"),headers=treasurer_headers)).status_code == 409
     budget = await submit("Budget", "FY", "100")
     await accept(budget)
     asset = await submit("Asset", "PC", "100", parent=budget, months=3)
