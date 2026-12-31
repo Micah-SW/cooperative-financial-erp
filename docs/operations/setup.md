@@ -51,3 +51,15 @@ The PostgreSQL service is internal. Run maintenance tools from an authorized env
 | Restore to a separate database | [restore_db.ps1](../../scripts/restore_db.ps1) | [restore_db.sh](../../scripts/restore_db.sh) |
 
 Capture a matching copy of the vault directory and preserve the corresponding keys independently. Limit writes during the snapshot. Store the encrypted archive, checksum and vault copy off-site. Rehearse the restore on an isolated target, verify the ledger and open a known document. Record elapsed time and the latest transaction recovered. The local rehearsal does not establish a recovery guarantee.
+
+## Daily control notifications
+
+Set `ERP_ALERT_URL` on the backend to the cooperative’s approved HTTPS receiver. Supply `ERP_ALERT_TOKEN` separately for bearer authentication if required. Keep both values out of Git. Delivery defaults to disabled. A receiver must accept JSON POST requests, acknowledge with HTTP 2xx, deduplicate by the Idempotency-Key header and avoid redirects. Confirm the operator has approved the destination before enabling it.
+
+The worker checks every 15 minutes and delivers up to five unacknowledged daily assurance reports, newest first, including historical reports. Each message contains a day, status, failed check names and nonzero issue counts. A failed delivery stops that cycle and is retried later. **Enterprise desk → Operations** shows whether delivery is configured and the latest success and failure times. Confirm a clear report, a synthetic incident and recovery in the receiving system. Monitor missed daily reports from outside the application because a stopped worker cannot notify its own outage.
+
+## Independent database and vault rehearsal
+
+Run `pwsh -NoProfile -File scripts/verify_release.ps1` in a separate process with Docker, Chrome and frontend dependencies installed. The rehearsal freezes the synthetic application, inventories database rows and verifies vault decryption. It stops the original database, restores a custom dump into another PostgreSQL cluster, provisions runtime privileges again and copies encrypted documents to a fresh volume. The restricted application identity verifies audit integrity, ledger totals, every document and the row digest. A restarted API must report the expected schema, accept the fictional administrator login and return a matching authenticated download. On upgrade, rerun the migration service before starting the API to grant the runtime role read access to the version table. Production readiness rejects an outdated or unreadable schema. Synthetic containers and volumes are disposable, including the unencrypted transfer dump.
+
+Both clusters run on the same Docker host with rehearsal keys. The rehearsal does not recover escrowed keys, off-site storage, proxy configuration or a lost host. For deployment, recover onto a separate machine, compare the latest recovered transaction and elapsed time with agreed objectives and obtain operator sign-off before redirecting traffic.

@@ -24,6 +24,23 @@ try {
 services:
   db:
     container_name: $project-db
+    volumes:
+      - transfer:/transfer
+  recovery:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: coop_user
+      POSTGRES_PASSWORD: `${POSTGRES_PASSWORD}
+      POSTGRES_DB: recovered
+    networks: [backend_net]
+    volumes:
+      - restored:/var/lib/postgresql/data
+      - transfer:/transfer:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coop_user -d recovered"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
   backend:
     container_name: $project-backend
     volumes: !override
@@ -33,6 +50,10 @@ services:
     ports: !override
       - "127.0.0.1:47592:80"
 volumes:
+  transfer:
+  restored:
+  restored_docs:
+    name: $project-restored-docs
   pgdata:
     name: $project-postgres
   documents:
@@ -53,6 +74,26 @@ volumes:
     } finally { Pop-Location }
     Invoke-ReleaseCompose exec -T backend python -m app.cli verify-audit
     Invoke-ReleaseCompose exec -T backend python -m app.cli verify-ledger
+    # Freeze all writers before taking both parts of the disposable backup.
+    Invoke-ReleaseCompose stop frontend backend
+    $before = Invoke-ReleaseCompose run --rm -T --no-deps backend python -m app.verify_recovery |
+        Where-Object { $_ -like 'RECOVERY *' }
+    if (!$before) { throw 'Missing source inventory' }
+    Invoke-ReleaseCompose exec -T db pg_dump -U coop_user -Fc --no-acl -f /transfer/erp.dump coop_erp
+    Invoke-ReleaseCompose stop db
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-ReleaseCompose exec -T recovery pg_restore -U coop_user --no-acl --no-owner --exit-on-error --single-transaction -d recovered /transfer/erp.dump
+    Invoke-ReleaseCompose run --rm -T --no-deps --entrypoint sh migrate -ec 'export DATABASE_URL="${DATABASE_URL%@*}@recovery:5432/recovered"; python -m app.provision_runtime'
+    # Copy encrypted files into an independent volume. Never mount original documents on the verifier.
+    & docker volume inspect "$project-documents" | Out-Null
+    if ($LASTEXITCODE) { throw 'Source vault volume missing' }
+    & docker run --rm --network none -v "${project}-documents:/source:ro" -v "${project}-restored-docs:/restore" --entrypoint sh postgres:16-alpine -ec 'cp -a /source/. /restore/'
+    if ($LASTEXITCODE) { throw 'Vault copy failed' }
+    $after = Invoke-ReleaseCompose run --rm -T --no-deps -v "${project}-restored-docs:/app/storage" backend sh -ec 'export DATABASE_URL="${DATABASE_URL%@*}@recovery:5432/recovered"; python -m app.cli verify-ledger && python -m app.cli verify-audit && python -m app.verify_recovery' |
+        Where-Object { $_ -like 'RECOVERY *' }
+    if (!$after -or $after -ne $before) { throw 'Restored rows or vault inventory differ' }
+    Invoke-ReleaseCompose run --rm -T --no-deps -e COOP_DISPOSABLE -e BOOTSTRAP_ADMIN_PASSWORD -v "${project}-restored-docs:/app/storage" backend sh -ec 'export DATABASE_URL="${DATABASE_URL%@*}@recovery:5432/recovered"; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 & python -m app.verify_recovery --smoke'
+    Write-Host "Independent cluster and vault verified in $($clock.Elapsed.TotalSeconds) seconds. $after"
 } catch {
     if ($attempted) {
         Invoke-ReleaseCompose ps -a
