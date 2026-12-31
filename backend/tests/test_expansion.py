@@ -59,3 +59,20 @@ async def test_setup(client, admin_headers, officer_headers):
     state = (await client.get(url,headers=admin_headers)).json()["guide"]
     assert state["profile"]["legal_name"] == body["legal_name"]
     assert state["checks"][0]["observed"] and not state["checks"][1]["observed"]
+
+
+def test_network_boundaries():
+    from collections import defaultdict
+    from app.api.v1.executive import trace_network
+    from app.services.trade import Register
+
+    rows = Register({}, defaultdict(list))
+    for i in range(5):
+        parent = str(i-1) if i else None
+        node = dict(id=str(i), parent=parent, review={"approve":i!=4}, kind="Bill", reference=str(i), amount="1")
+        rows[str(i)] = node
+        rows.tree[parent].append(node)
+    graph = trace_network(rows, rows["2"])
+    assert [x["id"] for x in graph["nodes"]] == ["2","1","3","0"]
+    assert graph["nodes"][-1]["depth"] == 2 and not graph["partial"]
+    assert trace_network(rows, rows["2"], limit=2)["partial"]

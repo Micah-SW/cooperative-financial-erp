@@ -47,6 +47,7 @@ type Report = {
   evidence?: Rows;
 };
 type Trace = {
+  network?: Network;
   id: string;
   title: string;
   source: string;
@@ -395,7 +396,7 @@ function Journal({ state }: { state: State }) {
                 ))}
               </div>
             </div>
-            {t.connections?.map((c) => (
+            {t.network?.nodes.length ? <TradeNetwork key={t.id} graph={t.network} jump={entry => update('entry', entry)} /> : t.connections?.map((c) => (
               <button key={c.id} className="book-link" onClick={() => update('entry', c.id)}>
                 {c.label} ↗
               </button>
@@ -1030,4 +1031,49 @@ function MemberOperations({ state }: { state: State }) {
         )}
     </>
   );
+}
+
+
+type TraceNode = { id:string; parent?:string; via?:string; depth:number; kind:string; reference:string; amount:string; entry?:string; reversed:boolean };
+type Network = { nodes: TraceNode[]; partial:boolean };
+
+function TradeNetwork({graph, jump}: {graph: Network; jump:(id:string)=>void}) {
+  const [depth, expand] = useState(2);
+  const [selected, focus] = useState(graph.nodes[0].id);
+  const max = Math.max(...graph.nodes.map(n => n.depth));
+  const current = graph.nodes.find(n => n.id === selected) ?? graph.nodes[0];
+  const path = new Set<string>();
+  let node: TraceNode | undefined = current;
+  while (node && !path.has(node.id)) {
+    path.add(node.id);
+    const via: string | undefined = node.via;
+    node = graph.nodes.find(n => n.id === via);
+  }
+  return <section>
+    <h3>Record relationships</h3>
+    <p>Follow approved records from this posting. Select one to highlight the path and inspect its journal.</p>
+    {max > 1 && <label>Links from this posting · {Math.min(depth,max)}
+      <input type="range" min={1} max={max} value={Math.min(depth,max)} onChange={e => {
+        const value = Number(e.target.value);
+        expand(value);
+        if (value < current.depth) focus(graph.nodes[0].id);
+      }}/>
+    </label>}
+    <div className="book-scroll">
+      {graph.nodes.filter(n => n.depth <= depth).map(n => {
+        const previous = graph.nodes.find(other => other.id === n.via);
+        return <div key={n.id} style={{paddingLeft: Math.min(n.depth,6) * 15}}>
+          <button type="button" className="book-note" aria-pressed={selected===n.id}
+            style={{textAlign:'left',borderLeft:path.has(n.id)?'3px solid var(--jade)':undefined}}
+            onClick={() => focus(n.id)}>
+            {previous && <small>{previous.reference} {n.parent === previous.id ? '→' : '←'} </small>}
+            {n.kind} · {n.reference}{n.reversed ? ' · Reversed' : ''}
+          </button>
+        </div>;
+      })}
+    </div>
+    <p>{current.reference} · ETB {current.amount} · {current.entry ? current.depth ?
+      <button className="book-link" onClick={() => jump(current.entry!)}>Open journal ↗</button> : 'Current journal' : 'No journal posted'}</p>
+    {graph.partial && <p>Large network. Showing the nearest {graph.nodes.length} approved records. Open a connected journal to explore further.</p>}
+  </section>;
 }

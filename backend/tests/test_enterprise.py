@@ -68,6 +68,11 @@ async def test_trade(
     trace = await client.get("/api/v1/executive/trace/" + str(entry.id), headers=treasurer_headers)
     assert trace.json()["approvals"][0][0] == "Asset", trace.text
     assert len(trace.json()["evidence"]) >= 5
+    graph = trace.json()["network"]
+    assert not graph["partial"]
+    assert graph["nodes"][0]["kind"] == "Asset"
+    assert {"TX", "FY"}.issubset({n["reference"] for n in graph["nodes"]})
+    assert "BO" not in {n["reference"] for n in graph["nodes"]}
     pack = await client.get(
         "/api/v1/executive/audit-pack?start=2024-01-01&end=2024-03-31", headers=treasurer_headers
     )

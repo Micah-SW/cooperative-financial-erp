@@ -49,3 +49,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 12. Guide organization onboarding using live records and versioned registration details
 
 97/184 (52.7%). Organization onboarding advances from 2 to 3. Nine checks cover registration, approved policy, staffing, access, units, bank, contribution schedule, budget and migration. Fiscal start is descriptive. Correct JavaScript syntax in the container OCR test. Local checks passed for 29 backend and 19 browser tests.
+
+## 13. Explore approved multi-hop trade relationships from journal trace
+
+98/184 (53.3%). Transaction visualization advances from 2 to 3. Traverse parent and application links, inspect paths and jump between postings. Exclude unapproved proposals and flag results exceeding 80 nodes. Broader networks across non-trade sources remain open.

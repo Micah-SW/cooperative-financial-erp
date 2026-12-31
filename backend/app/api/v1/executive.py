@@ -294,13 +294,15 @@ async def trace(item: UUID, user: User = reader, db: AsyncSession = session):
         evidence.append(["Bank", row.bank_reference, row.status])
         ids.add(row.id)
     approvals = []
+    network = None
     connections = []
     if entry.source_type == "TRADE" and entry.source_id:
         from app.services.trade import register
 
         trade = await register(db)
         row = trade.get(str(entry.source_id))
-        if row and row["review"]:
+        if row and (row["review"] or {}).get("approve"):
+            network = trace_network(trade, row)
             decision = await db.scalar(
                 select(Control).where(Control.key == f"trade-review:{entry.source_id}")
             )
@@ -368,7 +370,7 @@ async def trace(item: UUID, user: User = reader, db: AsyncSession = session):
         documents=documents,
         evidence=evidence,
         approvals=approvals,
-        related=related,connections=connections,
+        related=related, connections=connections, network=network,
     )
 
 
@@ -395,3 +397,27 @@ async def audit_pack(
             "Cache-Control": "no-store",
         },
     )
+
+
+def trace_network(rows, root, limit=80):
+    """Walk approved source and application links without inferring links from equal amounts."""
+    from collections import deque
+
+    queue = deque([(root, None, 0)])
+    seen = set()
+    nodes = []
+    while queue:
+        row, via, depth = queue.popleft()
+        if not row or row["id"] in seen or not (row["review"] or {}).get("approve"):
+            continue
+        if len(nodes) == limit:
+            return {"nodes": nodes, "partial": True}
+        seen.add(row["id"])
+        nodes.append(dict(id=row["id"], via=via, depth=depth, parent=row["parent"],
+                          kind=row["kind"], reference=row["reference"], amount=row["amount"],
+                          entry=row["review"].get("entry"), reversed=bool(row.get("reversed"))))
+        if row["parent"]:
+            queue.append((rows.get(row["parent"]), row["id"], depth+1))
+        for child in rows.tree[row["id"]]:
+            queue.append((child, row["id"], depth+1))
+    return {"nodes":nodes, "partial":False}
