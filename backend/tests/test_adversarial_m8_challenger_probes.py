@@ -456,7 +456,7 @@ async def test_challenger_ubr15_opening_balance_equity_quarantine_blocks_manual_
 
 @pytest.mark.asyncio
 async def test_challenger_contractor_retention_accounting_and_release_invariants(
-    db_session: AsyncSession, admin_user: User, treasurer_user: User, seeded_accounts
+    db_session: AsyncSession, admin_user: User, treasurer_user: User, seeded_accounts, monkeypatch
 ):
     """
     CONTRACTOR RETENTION ACCOUNTING CHALLENGE:
@@ -597,9 +597,9 @@ async def test_challenger_contractor_retention_accounting_and_release_invariants
     from app.core.exceptions import BusinessValidationError
     with pytest.raises(BusinessValidationError,match="defect liability period"):
         await project_milestone_service.release_retention(db_session,retention.id,treasurer_user.id,bank_acc.id)
-    from app.services.controls import today
-    retention.release_due_date = today()
-    await db_session.flush()
+    # Advance the business clock to the actual due date without editing the retention.
+    release_day = retention.release_due_date
+    monkeypatch.setattr("app.services.controls.today", lambda: release_day)
 
     # 4. Release Retention
     released_ret = await project_milestone_service.release_retention(
@@ -621,6 +621,7 @@ async def test_challenger_contractor_retention_accounting_and_release_invariants
         )
     )
     je_rel = (await db_session.execute(je_rel_stmt)).scalar_one()
+    assert je_rel.entry_date == release_day
 
     lines_rel_stmt = select(JournalLine).where(JournalLine.journal_entry_id == je_rel.id)
     lines_rel = (await db_session.execute(lines_rel_stmt)).scalars().all()
