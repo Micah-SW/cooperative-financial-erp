@@ -373,3 +373,22 @@ async def test_findings(client,auditor_headers,officer_headers,treasurer_headers
         r=await client.post(root+"/"+key,headers=actor,json={"action":action,"text":"Ticket 012","previous":item["previous"]})
         assert r.status_code==code,r.text
     assert item["status"]=="Verified" and len(item["steps"])==4
+
+def test_forecast_tracking_and_supplier_signals():
+    from datetime import timedelta
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from app.services.outlook import supplier_signals
+    from app.services.planning import horizons, recorded_errors
+
+    history = {"2025-11":"10","2025-12":"20","2026-01":"30"}
+    assert horizons(history,["2025-12"])==[]
+    assert [v["months"] for v in horizons(history)] == [1,3,6,12]
+    saved=[SimpleNamespace(through=date(2025,11,d), payload={"model":"v1","forecasts":[{"months":3,"change":v}]}) for d,v in [(4,"62"),(2,"55")]]
+    assert recorded_errors(saved,history,[]) == [["2025-11-02","v1","3","55.00","60.00","5.00"]]
+    assert not recorded_errors(saved,history,["2026-01"])
+    expenses=[SimpleNamespace(id=i,expense_date=date(2025,1,1)+timedelta(days=i),vendor=" ABC ",amount=Decimal(n),voucher_number=f"V{i}") for i,n in enumerate([20]*6+[90,95])]
+    alerts=list(supplier_signals(expenses,Decimal(100)))
+    assert any("V6, V7" in a for a in alerts)
+    assert any("median" in a for a in alerts)

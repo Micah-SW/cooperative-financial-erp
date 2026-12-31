@@ -22,12 +22,15 @@ from app.services.outlook import money, observe
 from app.services.trade import accepted, month, register, used
 
 
-def horizons(history):
-    values = [Decimal(history[k]) for k in sorted(history)]
+def horizons(history, missing=()):
+    keys = sorted(history)
+    if set(keys[-3:]).intersection(missing):
+        return []
+    values = [Decimal(history[k]) for k in keys]
     if len(values) < 3:
         return []
     output = []
-    for h in (1, 3, 12):
+    for h in (1, 3, 6, 12):
 
         def estimate(j, h=h):
             return sum(values[j - 3 : j]) * h / 3
@@ -35,6 +38,7 @@ def horizons(history):
         errors = [
             abs(estimate(i) - sum(values[i : i + h]))
             for i in range(max(3, len(values) - h - 11), len(values) - h + 1)
+            if not set(keys[i-3:i+h]).intersection(missing)
         ]
         output.append(
             {
@@ -136,7 +140,6 @@ async def liquidity(db, delay, collection, vacancy, extra, buffer):
         await db.scalar(select(func.sum(Fund.current_balance)).where(Fund.fund_type == "RESERVE"))
         or ZERO
     )
-    actuals = []
     saved = list(
         await db.scalars(
             select(Control)
@@ -145,24 +148,36 @@ async def liquidity(db, delay, collection, vacancy, extra, buffer):
             .limit(730)
         )
     )
-    seen = set()
-    for x in saved:
-        key = str(x.through)[:7]
-        if x.payload.get("next_net") and key in view["history"] and key not in seen:
-            seen.add(key)
-            actual = view["history"][key]
-            actuals.append(
-                [
-                    key,
-                    x.payload["next_net"],
-                    actual,
-                    money(abs(Decimal(actual) - Decimal(x.payload["next_net"]))),
-                ]
-            )
+    actuals = recorded_errors(saved,view["history"],view.get("missing_months",[]))
     return {
         "weeks": weeks,
         "cash": view["cash"],
         "restricted": restricted,
-        "horizons": horizons(view["history"]),
+        "horizons": horizons(view["history"],view.get("missing_months", [])),
+        "gaps": view.get("missing_months",[]),
         "actuals": actuals,
     }
+
+
+def recorded_errors(saved, history, missing):
+    scored = []
+    # Evaluate the first recorded estimate for each origin month and horizon.
+    seen = set()
+    for row in sorted(saved,key=lambda x:x.through):
+        model = row.payload.get("model","legacy")
+        predictions = row.payload.get("forecasts")
+        if predictions is None:
+            predictions = [{"months":1,"change":row.payload.get("next_net")}]
+        for point in predictions:
+            h = point["months"]
+            origin = month(row.through)
+            if (origin,h,model) in seen or point["change"] is None:
+                continue
+            seen.add((origin,h,model))
+            keys = [f"{i//12}-{i%12+1:02}" for i in range(origin,origin+h)]
+            if any(k not in history or k in missing for k in keys):
+                continue
+            actual = sum(Decimal(history[k]) for k in keys)
+            predicted = Decimal(point["change"])
+            scored.append([str(row.through),model,str(h),money(predicted),money(actual),money(abs(predicted-actual))])
+    return scored[::-1]

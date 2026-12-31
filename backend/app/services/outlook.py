@@ -61,7 +61,9 @@ async def observe(db, rows):
     start = max(min(amounts, default=end) + 1, end - 60)
     observed = set(amounts)
     history = {f"{i // 12}-{i % 12 + 1:02}": money(amounts[i]) for i in range(start, end)}
-    comparison = challenger(history)
+    last_gap = max((i for i in range(start, end) if i not in observed), default=start-1)
+    continuous = {k:v for i,(k,v) in enumerate(history.items(),start) if i > last_gap}
+    comparison = challenger(continuous)
     if comparison and len(history) >= 48 and all(i in observed for i in range(start, end)):
         from starlette.concurrency import run_in_threadpool
 
@@ -112,12 +114,14 @@ async def observe(db, rows):
     repeats = Counter()
     groups = defaultdict(lambda: ZERO)
     limit = (await rules(db)).dual_limit
-    for expense in await db.scalars(
+    expenses = list(await db.scalars(
         select(Expense).where(
             Expense.expense_date.between(day - timedelta(days=89), day),
             Expense.status.in_(["SUBMITTED", "APPROVED", "DISBURSED"]),
         )
-    ):
+    ))
+    alerts.extend(supplier_signals(expenses,limit))
+    for expense in expenses:
         key = (expense.expense_date, expense.vendor.strip().casefold())
         repeats[key, expense.amount] += 1
         if expense.amount < limit:
@@ -145,9 +149,10 @@ async def observe(db, rows):
         headroom=money(cash - payable - committed),
         comparison=comparison,
         history=history,
+        missing_months=[f"{i // 12}-{i % 12 + 1:02}" for i in range(start,end) if i not in observed],
         alerts=alerts,
         matches=matches,
-        **baseline([Decimal(v) for v in history.values()]),
+        **baseline([Decimal(v) for v in continuous.values()]),
     )
 
 
@@ -159,7 +164,11 @@ async def snapshot(db):
     if not await db.scalar(q):
         await lock(db, exclusive=True)
         if not await db.scalar(q):
-            await record(db, "outlook", None, await observe(db, await register(db)), key)
+            from app.services.planning import horizons
+            view = await observe(db, await register(db))
+            view["model"] = "trailing-3/v1"
+            view["forecasts"] = horizons(view["history"],view["missing_months"])
+            await record(db,"outlook",None,view,key)
     await db.commit()
 
 
@@ -251,3 +260,29 @@ def inspection(work, day):
     if len(gaps) < 2:
         return None
     return str(dates[-1] + timedelta(days=int(median(gaps))))
+
+def supplier_signals(expenses, limit):
+    """Flag rolling threshold clusters and unusually large vouchers for human review."""
+    from statistics import median
+
+    vendors = defaultdict(list)
+    for row in expenses:
+        vendors[" ".join(row.vendor.casefold().split())].append(row)
+    for vendor, rows in vendors.items():
+        window = []
+        prior = []
+        for row in sorted(rows, key=lambda r: (r.expense_date, str(r.id))):
+            ref = row.voucher_number or str(row.id)
+            if len(prior) >= 6:
+                center = median(prior)
+                mad = median([abs(v-center) for v in prior])
+                if row.amount > center + max(4*mad,center):
+                    yield f"{vendor} · {ref} · ETB {row.amount} exceeds the usual range (median ETB {center} over {len(prior)} earlier vouchers)"
+            prior.append(row.amount)
+            if limit * Decimal("0.8") <= row.amount < limit:
+                window = [x for x in window if (row.expense_date-x.expense_date).days < 5]
+                window.append(row)
+                if len(window)>=2 and window[0].expense_date != row.expense_date:
+                    refs = ", ".join(x.voucher_number or str(x.id) for x in window)
+                    yield f"{vendor} · ETB {sum(x.amount for x in window)} in five days below individual threshold {limit} · {refs}"
+                    window = []

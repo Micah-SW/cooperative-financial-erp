@@ -9,3 +9,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 2. Track audit findings through assignment, response and independent verification
 
 82/184 (44.6%). Auditor environment advances from 2 to 3. Record severity, evidence and deadlines with ownership checks and a permanent action history. Full engagement planning and persistent partner accounts remain open.
+
+## 3. Measure saved forecasts against actual cash and flag supplier patterns
+
+84/184 (45.7%). Forecast accuracy advances from 2 to 3 and anomaly detection from 1 to 2. Exclude missing months, track four horizons and flag expense clusters and outliers. Model governance and review of false positives remain open.

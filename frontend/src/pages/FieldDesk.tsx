@@ -332,6 +332,7 @@ type LiquidityData = {
   weeks: Week[];
   horizons: { months: number; change: string; tests: number; mae?: string }[];
   actuals: string[][];
+  gaps?: string[];
 };
 export function Liquidity() {
   const [v, show] = useState<LiquidityData>();
@@ -412,6 +413,7 @@ export function Liquidity() {
         <>
           <section className="desk-panel">
             <h2>Projected net movement</h2>
+              {!!v.gaps?.length && <p className="book-note">No recorded cash activity in {v.gaps.join(', ')}. Forecasts using those months are withheld.</p>}
             <p>
               Trailing three-month average extrapolated over each horizon. Error measures prior rolling
               forecasts across completed months.
@@ -431,9 +433,9 @@ export function Liquidity() {
             {v.actuals.length > 0 && (
               <>
                 <h2>Recorded forecasts</h2>
-                <p>Month · recorded estimate · actual · absolute error</p>
+                <p>First observation · model · months · estimate · current ledger actual · absolute error</p>
                 {v.actuals.map((r) => (
-                  <p key={r[0]}>{r.join(' · ')}</p>
+                  <p key={r.slice(0,3).join("/")}>{r.join(' · ')}</p>
                 ))}
               </>
             )}
