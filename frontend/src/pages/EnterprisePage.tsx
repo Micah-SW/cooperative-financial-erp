@@ -32,6 +32,10 @@ type CashReview = {
   }[];
 };
 type Row = {
+  expected?: string;
+  alternative?: string;
+  alternative_impact?: string;
+  rationale?: string;
   cap?: string;
   version?: string;
   kind: string;
@@ -534,6 +538,12 @@ export default function EnterprisePage() {
                         <input type="hidden" name="reference" value={draft.reference} />
                       </label>
                       {field('description')}
+                      {kind === 'Decision' && <>
+                        <label>Expected net impact · ETB<input required type="number" name="expected" step=".01"/></label>
+                        <label>Alternative considered<input required name="alternative" minLength={3} maxLength={180}/></label>
+                        <label>Alternative net impact · ETB<input required type="number" name="alternative_impact" step=".01"/></label>
+                        <label>Reason for choice<input required name="rationale" minLength={5} maxLength={300}/></label>
+                      </>}
                       {field('effective', 'date', 'Effective', data.today)}
                       {!['Branch', 'Department', 'Decision'].includes(kind) && (
                         <label>
@@ -667,6 +677,7 @@ export default function EnterprisePage() {
                           {x.months} months · Residual {currency(x.residual)}
                         </p>
                       )}
+                      {x.expected != null && <p>Expected ETB {currency(x.expected)} · Alternative {x.alternative} · ETB {currency(x.alternative_impact)} · {x.rationale}</p>}
                       {x.cap != null && <p>Current ceiling ETB {currency(x.cap)} · Original ETB {currency(x.amount)}</p>}
                       {x.kind === 'Revision' && <p>Proposed ceiling ETB {currency(x.amount)} · Prior ceiling ETB {currency(data.rows.find(r => r.id === x.version)?.amount ?? '0')}</p>}
                       {x.carrying != null && <p>{x.retired ? 'Retired' : 'In service'} · Depreciated ETB {currency(x.accumulated)} · Book value ETB {currency(x.carrying)}</p>}

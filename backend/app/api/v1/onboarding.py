@@ -536,6 +536,8 @@ async def outcome(i: UUID, p: Outcome, db: AsyncSession = session, user: User = 
         x
         and x in accepted(rows)
         and x["kind"] == "Decision"
+        and x["effective"] <= str(today())
+        and len(p.result.strip()) >= 4
         and not await db.scalar(select(Control.id).where(Control.key == key)),
         "Select an open decision",
     )
@@ -558,12 +560,20 @@ async def structure(db: AsyncSession = session, user: User = reader):
     decisions = []
     for x in valid:
         if x["kind"] == "Decision":
+            result = outcomes.get(x["id"])
+            comparison = None
+            if x.get("expected") is not None:
+                expected = Decimal(x["expected"])
+                comparison = dict(expected=str(expected), alternative=x["alternative"],
+                    alternative_impact=x["alternative_impact"], rationale=x["rationale"],
+                    advantage=str(expected-Decimal(x["alternative_impact"])),
+                    variance=str(Decimal(result["actual"])-expected) if result else None)
             decisions.append(
                 {
                     "id": x["id"],
                     "title": x["description"],
                     "due": x["due"],
-                    "result": outcomes.get(x["id"]),
+                    "result": result, "comparison": comparison,
                 }
             )
         if x["kind"] not in ("Department", "Branch"):

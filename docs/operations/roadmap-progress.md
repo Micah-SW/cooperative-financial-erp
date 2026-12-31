@@ -77,3 +77,7 @@ The original assessment scored 46 items from zero to four, equally weighted. The
 ## 19. Explain monthly revenue, cost and surplus changes using account movements
 
 103/184 (56.0%). Natural-language reporting advances from 1 to 2. Support read-only comparison questions across completed months, rank ledger changes by magnitude and distinguish empty periods. Limited syntax remains explicit and the AI assistant is deferred.
+
+## 20. Retain decision alternatives, signed impacts and actual variances
+
+104/184 (56.5%). Decision register advances from 2 to 3. Record a comparable alternative and rationale at submission, display both amounts for review, and calculate actual less projected at close. Full multiple-option portfolio tracking remains open.

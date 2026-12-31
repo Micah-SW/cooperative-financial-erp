@@ -144,7 +144,7 @@ type Org = {
     reserved: string;
     available: string;
   }[];
-  decisions: { id: string; title: string; due: string; result?: { result: string; actual: string } }[];
+  decisions: { id: string; title: string; due: string; comparison?: {expected:string; alternative:string; alternative_impact:string; advantage:string; rationale:string; variance?:string}; result?: { result: string; actual: string } }[];
 };
 export function Organization({ role }: { role: string }) {
   const { data, err, post, busy } = useList<Org>('structure');
@@ -198,6 +198,11 @@ export function Organization({ role }: { role: string }) {
       {data?.decisions.map((x) => (
         <article className="book-item" key={x.id}>
           {x.title} · Due {x.due}
+          {x.comparison && <>
+            <p>Projected net impact ETB {x.comparison.expected} · {x.comparison.alternative} ETB {x.comparison.alternative_impact} · Difference ETB {x.comparison.advantage}</p>
+            <p>{x.comparison.rationale}</p>
+            {x.comparison.variance != null && <strong>Actual less projected · ETB {x.comparison.variance}</strong>}
+          </>}
           {x.result ? (
             <p>
               {x.result.result} · Actual ETB {x.result.actual}

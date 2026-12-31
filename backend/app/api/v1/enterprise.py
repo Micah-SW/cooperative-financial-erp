@@ -48,6 +48,10 @@ class Proposal(BaseModel):
         "Department",
         "Opening",
     ]
+    expected: Decimal | None = Field(default=None, max_digits=15, decimal_places=2)
+    alternative: str | None = Field(default=None, min_length=3, max_length=180)
+    alternative_impact: Decimal | None = Field(default=None, max_digits=15, decimal_places=2)
+    rationale: str | None = Field(default=None, min_length=5, max_length=300)
     version: UUID | None = None
     reference: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._/-]{1,59}$")
     description: str = Field(min_length=3, max_length=200)
@@ -95,6 +99,10 @@ async def validate(db, p, rows):
         p.effective <= today() or p.kind in ("Budget", "Commitment", "Subscription", "Decision"),
         "Future posting date",
     )
+    business_case = [p.expected, p.alternative, p.alternative_impact, p.rationale]
+    if any(v is not None for v in business_case):
+        ensure(p.kind == "Decision" and all(v is not None for v in business_case),
+               "Provide a complete decision comparison")
     ensure(not p.due or p.due >= p.effective, "Due before effective date")
     ensure(
         p.amount > 0 or p.kind in ("Decision", "Branch", "Department", "Revision"), "Enter a positive amount"

@@ -198,3 +198,25 @@ def test_explain_variance():
     assert report["lines"][1][1] == "Power"
     assert report["lines"][-1][2:] == ["899.99","920.00","20.01"]
     assert report["from"] == "2025-12"
+
+
+@pytest.mark.asyncio
+async def test_decision_comparison(client, officer_headers, treasurer_headers):
+    from app.services.controls import today
+
+    root = "/api/v1/enterprise"
+    body = dict(kind="Decision", reference="RC1", description="Repair roof", expected="-125.75",
+                effective=str(today()), due=str(today()))
+    assert (await client.post(root,headers=officer_headers,json=body)).status_code == 409
+    body.update(alternative="Replace roof", alternative_impact="-300.50", rationale="Within useful life")
+    proposal = await client.post(root,headers=officer_headers,json=body)
+    key = proposal.json()["id"]
+    res = await client.post(root+"/review/"+key,headers=treasurer_headers,json=dict(approve=True,reason="Checked"))
+    assert res.status_code == 200, res.text
+    path = "/api/v1/onboarding/result/"+key
+    for code in [200,409]:
+        result = await client.post(path,headers=treasurer_headers,json=dict(actual="-150.00",result="Repaired"))
+        assert result.status_code == code, result.text
+    result = (await client.get("/api/v1/onboarding/structure",headers=officer_headers)).json()
+    comparison = result["decisions"][0]["comparison"]
+    assert comparison["variance"] == "-24.25" and comparison["advantage"] == "174.75"
