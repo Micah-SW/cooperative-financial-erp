@@ -1,0 +1,9 @@
+*.exe
+/bin/
+*.csv
+*.json
+*.jsonl
+*.db
+*.sqlite*
+*.key
+*.enc
