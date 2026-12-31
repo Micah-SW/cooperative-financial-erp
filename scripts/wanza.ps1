@@ -58,6 +58,11 @@ volumes:
     Get-Content -Raw -Encoding utf8 backend/tests/company_fixture.py | docker compose --project-name $project -f docker-compose.yml -f $override run --no-deps --rm -T --env WANZA_PASSWORD --env COOP_DISPOSABLE --entrypoint python backend -
     if ($LASTEXITCODE) { throw 'Company setup failed' }
     Invoke-ReleaseCompose up --detach --no-deps --wait backend frontend
+    $health = Invoke-RestMethod "$env:DRILL_ORIGIN/api/v1/health" -TimeoutSec 10
+    if ($health.migration.status -ne 'up_to_date' -or !$health.migration.current_revision -or
+        $health.migration.current_revision -ne $health.migration.expected_head) {
+        throw 'Wanza schema verification failed. Check the backend image and runtime migration-table access.'
+    }
     Invoke-ReleaseCompose exec -T backend python -m app.cli verify-audit
     Invoke-ReleaseCompose exec -T backend python -m app.cli verify-ledger
     # A separate database inside this new disposable cluster proves the dump can be restored.

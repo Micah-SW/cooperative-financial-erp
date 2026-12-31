@@ -191,8 +191,21 @@ async def test_production_readiness_requires_current_schema(client, db_session, 
 
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     await db_session.execute(text("CREATE TABLE coop.alembic_version (version_num TEXT)"))
+
+    async def check_schema(code, state):
+        ready = await client.get("/ready")
+        assert ready.status_code == code
+        assert ready.json()["database"] == "connected"
+        response = await client.get("/api/v1/health")
+        assert response.status_code == code
+        assert response.json()["migration"]["status"] == state
+        assert response.json()["database"]["status"] == "connected"
+
+    await check_schema(503, "unknown")
     await db_session.execute(text("INSERT INTO coop.alembic_version VALUES ('stale')"))
-    assert (await client.get("/ready")).status_code == 503
+    await check_schema(503, "diverged")
     await db_session.execute(text("UPDATE coop.alembic_version SET version_num = :head"),
                              {"head": EXPECTED_MIGRATION_HEAD})
-    assert (await client.get("/ready")).status_code == 200
+    await check_schema(200, "up_to_date")
+    await db_session.execute(text("INSERT INTO coop.alembic_version VALUES ('second-head')"))
+    await check_schema(503, "unknown")

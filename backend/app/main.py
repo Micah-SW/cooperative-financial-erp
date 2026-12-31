@@ -315,8 +315,9 @@ async def readiness_check(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     try:
         await db.execute(text("SELECT 1"))
         if settings.ENVIRONMENT.lower() in ("production", "prod"):
-            from app.api.v1.health import EXPECTED_MIGRATION_HEAD
-            revision = (await db.execute(text("SELECT version_num FROM coop.alembic_version"))).scalar_one_or_none()
+            from app.api.v1.health import EXPECTED_MIGRATION_HEAD, applied_head
+
+            revision = await applied_head(db)
             if revision != EXPECTED_MIGRATION_HEAD:
                 return JSONResponse(
                     status_code=503,

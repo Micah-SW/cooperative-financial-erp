@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -19,6 +20,16 @@ router = APIRouter()
 
 # Expected head revision matching Alembic latest version
 EXPECTED_MIGRATION_HEAD = "20261230_0001"
+
+
+async def applied_head(db: AsyncSession) -> str | None:
+    """Only the ERP schema is authoritative. Multiple heads require intervention."""
+    try:
+        result = await db.execute(text("SELECT version_num FROM coop.alembic_version"))
+        return result.scalar_one_or_none()
+    except SQLAlchemyError:
+        # Missing access, an absent table or multiple heads are all unverified.
+        return None
 
 
 async def check_database_health(db: AsyncSession) -> tuple[bool, float, str | None, str | None]:
@@ -34,20 +45,7 @@ async def check_database_health(db: AsyncSession) -> tuple[bool, float, str | No
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
         return False, latency_ms, None, "Database connectivity check failed"
 
-    applied_revision = None
-    try:
-        # Check postgres schema coop.alembic_version first
-        res = await db.execute(text("SELECT version_num FROM coop.alembic_version LIMIT 1"))
-        applied_revision = res.scalar_one_or_none()
-    except Exception:  # noqa: BLE001
-        try:
-            # Fallback to public/default alembic_version (e.g. SQLite test harness)
-            res = await db.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
-            applied_revision = res.scalar_one_or_none()
-        except Exception:  # noqa: BLE001
-            applied_revision = None
-
-    return True, latency_ms, applied_revision, None
+    return True, latency_ms, await applied_head(db), None
 
 
 @router.get("", summary="Comprehensive System Health Check")
@@ -65,7 +63,9 @@ async def get_system_health(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     if applied_rev:
         migration_status = "up_to_date" if applied_rev == EXPECTED_MIGRATION_HEAD else "diverged"
 
-    overall_status = "healthy" if is_db_healthy else "unhealthy"
+    require_head = settings.ENVIRONMENT.lower() in ("production", "prod")
+    healthy = is_db_healthy and (not require_head or migration_status == "up_to_date")
+    overall_status = "healthy" if healthy else "unhealthy"
 
     payload: dict[str, Any] = {
         "status": overall_status,
@@ -86,5 +86,5 @@ async def get_system_health(db: AsyncSession = Depends(get_db)) -> JSONResponse:
         },
     }
 
-    status_code = status.HTTP_200_OK if is_db_healthy else status.HTTP_503_SERVICE_UNAVAILABLE
+    status_code = status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE
     return JSONResponse(status_code=status_code, content=payload)
