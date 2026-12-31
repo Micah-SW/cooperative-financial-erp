@@ -2,7 +2,7 @@
 
 import hashlib
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -459,3 +459,80 @@ async def company(db: AsyncSession = session, user: User = inbox_reader):
 
     row = await latest(db, "simulation")
     return {"simulation": bool(row)}
+
+
+class Finding(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    owner: UUID
+    severity: Literal["Medium","High","Critical"]
+    subject: str = Field(min_length=5,max_length=160)
+    evidence: str = Field(min_length=5,max_length=500)
+    due: date
+
+
+class FollowUp(Text):
+    previous: UUID
+    action: Literal["Respond","Return","Verify"]
+
+
+async def finding_history(db):
+    trails = {}
+    for step in await db.scalars(select(Control).where(Control.kind=="finding_step").order_by(Control.created_at,Control.id)):
+        trails.setdefault(step.payload["finding"],[]).append(step)
+    return trails
+
+
+@router.get("/findings")
+async def findings(db: AsyncSession = session, user: User = reader):
+    people = {str(p.id):p.username for p in await db.scalars(select(User).where(
+        User.role.in_(["TREASURER","OFFICER","ADMIN"]),User.is_active.is_(True)))}
+    trails = await finding_history(db)
+    items = []
+    auditor = user.role == "AUDITOR"
+    for case in await db.scalars(select(Control).where(Control.kind=="finding").order_by(Control.through)):
+        own = case.payload["owner"] == str(user.id)
+        if not auditor and not own:
+            continue
+        steps = trails.get(str(case.id),[])
+        last = steps[-1] if steps else case
+        action = last.payload.get("action","Open")
+        status = {"Respond":"Awaiting verification","Verify":"Verified","Return":"Returned","Open":"Open"}[action]
+        actions = []
+        if action == "Respond" and auditor and last.author != user.id and not own:
+            actions = ["Verify","Return"]
+        elif action in ("Open","Return") and own and not auditor:
+            actions = ["Respond"]
+        items.append({**case.payload, "id":str(case.id),"previous":str(last.id),
+            "assignee":people.get(case.payload["owner"],"Inactive assignee"),
+            "status":status,"overdue":action!="Verify" and case.through < today(),
+            "actions":actions,"steps":[{"day":str(x.through),"actor":str(x.author),
+                                       **x.payload} for x in steps]})
+    return {"items":items,"owners":people if auditor else {}}
+
+
+@router.post("/findings")
+async def raise_finding(p: Finding,db: AsyncSession = session,user: User = reader):
+    if user.role != "AUDITOR":
+        raise HTTPException(403,"Auditor required")
+    await lock(db,exclusive=True)
+    person = await db.get(User,p.owner)
+    ensure(person and person.is_active and person.role in ("OFFICER","TREASURER","ADMIN")
+           and person.id != user.id and p.due >= today(),"Choose an active owner and valid deadline")
+    case = await record(db,"finding",user.id,p.model_dump(mode="json"),through=p.due)
+    key = str(case.id)
+    await db.commit()
+    return {"id":key}
+
+
+@router.post("/findings/{item}")
+async def follow_up(item: UUID,p: FollowUp,db: AsyncSession = session,user: User = reader):
+    await lock(db,exclusive=True)
+    state = await findings(db,user)
+    case = next((x for x in state["items"] if x["id"] == str(item)),None)
+    if not case or p.action not in case["actions"]:
+        raise HTTPException(403,"This action is unavailable")
+    ensure(str(p.previous)==case["previous"],"Finding changed. Refresh first.")
+    await record(db,"finding_step",user.id,{"finding":str(item),**p.model_dump(mode="json")},
+                 key=f"finding-step/{p.previous}")
+    await db.commit()
+    return {"saved":True}

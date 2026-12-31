@@ -1,7 +1,7 @@
 import InvoiceReader from './InvoiceReader';
 import { Inquiries, Organization, Operations } from './Services';
 import Onboarding from './Onboarding';
-import { FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
+import { Findings, FieldDesk, Plans, Liquidity, Questions } from './FieldDesk';
 import { useState, useEffect, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { apiGet, apiPost, getErrorMessage } from '../api/client';
@@ -313,6 +313,7 @@ export default function EnterprisePage() {
     ...(staff
       ? [
           'Outlook',
+          'Findings',
           'Register',
           'Liquidity',
           'Scenarios',
@@ -457,6 +458,7 @@ export default function EnterprisePage() {
       {!data && !err && <p>Loading workspace…</p>}
       {data && (
         <>
+          {tab === 'Findings' && <Findings auditor={role === 'AUDITOR'} />}
           {tab === 'Setup' && <Organization role={role} />}
           {tab === 'Setup' && send && <Inquiries />}
           {tab === 'Setup' && <Onboarding role={role} banks={data.banks} />}

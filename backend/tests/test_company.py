@@ -356,3 +356,20 @@ TT-02,{today()},{today()},Another delivery,10.00,"""
     trade = accepted(await register(db_session))
     assert len(trade) == 2 and all(x["kind"] == kind and x["review"]["entry"] for x in trade)
     assert (await stage(reference="Batch-02")).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_findings(client,auditor_headers,officer_headers,treasurer_headers,officer_user):
+    from app.services.controls import today
+    root="/api/v1/field/findings"
+    body={"owner":str(officer_user.id),"severity":"High","due":str(today()),"subject":"Missing proof","evidence":"Invoice A1"}
+    assert (await client.post(root,headers=officer_headers,json=body)).status_code==403
+    key=(await client.post(root,headers=auditor_headers,json=body)).json()["id"]
+    assert not (await client.get(root,headers=treasurer_headers)).json()["items"]
+    for actor,action,code in [(officer_headers,"Verify",403),(officer_headers,"Respond",200),
+                             (auditor_headers,"Return",200),(officer_headers,"Respond",200),
+                             (auditor_headers,"Verify",200),(officer_headers,"Respond",403)]:
+        item=(await client.get(root,headers=actor)).json()["items"][0]
+        r=await client.post(root+"/"+key,headers=actor,json={"action":action,"text":"Ticket 012","previous":item["previous"]})
+        assert r.status_code==code,r.text
+    assert item["status"]=="Verified" and len(item["steps"])==4

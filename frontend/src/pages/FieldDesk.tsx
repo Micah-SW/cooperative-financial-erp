@@ -592,3 +592,42 @@ export function Questions() {
     </>
   );
 }
+
+
+export function Findings({auditor}:{auditor:boolean}) {
+  const {data, submit, busy, err} = useDesk<{owners:Record<string,string>; items:{
+    id:string; subject:string; evidence:string; assignee:string; severity:string; due:string;
+    previous:string; status:string; overdue:boolean; actions:string[];
+    steps:{day:string; action:string; text:string; actor:string}[]
+  }[]}>('findings');
+  return <section className="desk-panel">
+    <h2>{auditor?'Audit findings':'My corrective actions'}</h2>
+    {err && <p role="alert">{err}</p>}
+    {data && <>
+      <p>{data.items.filter(x=>x.status!=='Verified').length} open · {data.items.filter(x=>x.overdue).length} overdue</p>
+      {auditor && <details className="book-note"><summary>Record a finding</summary>
+        <form onSubmit={async e=>{const el=e.currentTarget;if(await submit('findings',form(e)))el.reset()}}>
+          <div className="book-fields">
+            <label>Finding<input name="subject" required minLength={5} maxLength={160}/></label>
+            <label>Severity<select name="severity"><option>Medium</option><option>High</option><option>Critical</option></select></label>
+            <label>Owner<select name="owner" required defaultValue=""><option value="" disabled>Choose an owner</option>
+              {Object.entries(data.owners).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+            <label>Deadline<input type="date" name="due" required/></label>
+            <label>Evidence reference<input name="evidence" required minLength={5} maxLength={500}/></label>
+          </div>
+          <div className="book-tools"><button disabled={busy}>Assign finding</button></div>
+        </form>
+      </details>}
+      {data.items.map(x=><details key={x.id} className="book-item">
+        <summary>{x.severity} · {x.subject} · {x.status}{x.overdue?' · Overdue':''}</summary>
+        <p>{x.assignee} · Due {x.due} · Evidence {x.evidence}</p>
+        {x.steps.map((v,i)=><p key={i}>{v.day} · {v.action} · {v.text} · {v.actor}</p>)}
+        {!!x.actions.length && <form className="book-tools" key={x.previous} onSubmit={e=>void submit('findings/'+x.id,{...form(e),previous:x.previous})}>
+          <select name="action" aria-label="Action">{x.actions.map(a=><option key={a}>{a}</option>)}</select>
+          <input name="text" aria-label="Corrective action or verification evidence" placeholder="Action and evidence" minLength={3} required maxLength={500}/>
+          <button disabled={busy}>Record action</button>
+        </form>}
+      </details>)}
+    </>}
+  </section>
+}
